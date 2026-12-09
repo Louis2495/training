@@ -320,6 +320,21 @@ async function api(req, res, path) {
       requireAdmin(req);
       if (resource === 'users' && ((method === 'POST' && !id) || (method === 'PUT' && id))) {
         await saveUser(await body(req), id, () => requireAdmin(req));
+      } else if (resource === 'users' && id && method === 'PATCH') {
+        const { password } = await body(req);
+        validatePassword(password);
+        const hashed = await passwordHash(password);
+        requireAdmin(req);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const changed = db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashed, id);
+          if (!changed.changes) fail(404, 'Account not found.');
+          db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
       } else if (resource === 'assignments' && method === 'POST' && !id) {
         const input = await body(req);
         requireAdmin(req);
@@ -359,7 +374,7 @@ createServer(async (req, res) => {
     if (origin && origin === allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     }
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     await api(req, res, pathname);

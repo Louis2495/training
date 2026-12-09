@@ -22,7 +22,7 @@ UPTRACK_ADMIN_PASSWORD="$UPTRACK_ADMIN_PASSWORD" HOST=127.0.0.1 node server.mjs
 
 Open `http://localhost:3000/` and sign in as **louisanderson477@gmail.com** with the password you entered. Startup stores a password hash in the database. On subsequent starts, omit `UPTRACK_ADMIN_PASSWORD`. Set `UPTRACK_DB` to an absolute path on persistent storage when deploying or backing up the database.
 
-Open **Admin → People** to create employee accounts, assign administrator access, edit names and emails, or reset passwords. Share initial passwords privately. Employees can change their passwords from the account menu. Use **Manage videos** to upload MP4 or WebM files up to 32 MB, add embeddable YouTube links, attach optional thumbnails, and delete videos. **Team progress** shows each employee’s status per video.
+Open **Admin → People** to create employee accounts, assign administrator access, edit names and emails, or choose **Reset password** to set a new password and sign the account out of active sessions. Share initial passwords privately. Employees can change their passwords from the account menu. Use **Manage videos** to upload MP4 or WebM files up to 32 MB, add embeddable YouTube links, attach optional thumbnails, and delete videos. **Team progress** shows each employee’s status per video.
 
 ## Deploy shared accounts with GitHub Pages
 

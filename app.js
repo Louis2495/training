@@ -216,7 +216,8 @@ function admin() {
   } else if (adminTab === 'people') {
     content = table(['Name', 'Email', 'Role', 'Actions'], state.users.map(person =>
       `<tr><td>${escape(person.name)}</td><td>${escape(person.email)}</td><td><span class="badge">${person.role === 'admin' ? 'Administrator' : 'Learner'}</span></td>
-      <td><button class="secondary" data-edit="${person.id}">Edit account</button></td></tr>`));
+      <td><div class="actions"><button class="secondary" data-edit="${person.id}">Edit account</button>
+      <button class="secondary" data-reset-password="${person.id}">Reset password</button></div></td></tr>`));
   } else {
     content = table(['Name', 'Required', 'Completed', 'In progress', 'Actions'], state.users.map(person => {
       const entries = state.videos.map(video => record(person.id, video.id));
@@ -295,6 +296,19 @@ function editPerson(person) {
       if (person?.id === state.active && data.password) clearSession();
       else await refresh();
       notify('Account saved.');
+    });
+}
+function resetPassword(person) {
+  form('Reset password', `
+    <p class="muted">Set a new password for ${escape(person.name)} (${escape(person.email)}). This signs them out of any active sessions.</p>
+    <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+    <label>Confirm new password<input name="confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>`,
+    'Reset password', async ({ password, confirm }) => {
+      if (password !== confirm) throw new Error('The passwords do not match.');
+      const resettingSelf = person.id === state.active;
+      await request(`users/${person.id}`, { method: 'PATCH', data: { password } });
+      if (resettingSelf) clearSession();
+      notify('Password reset.');
     });
 }
 function makeRequired() {
@@ -555,6 +569,7 @@ main.addEventListener('click', event => {
   if (data.add === 'video') addVideo();
   if (data.add === 'person') editPerson();
   if (data.edit) editPerson(state.users.find(person => person.id === data.edit));
+  if (data.resetPassword) resetPassword(state.users.find(person => person.id === data.resetPassword));
   if (data.report) {
     refresh().then(() => {
       const person = state?.users.find(item => item.id === data.report);
@@ -569,7 +584,7 @@ dialog.addEventListener('click', event => {
 dialog.addEventListener('close', () => {
   flushPlayback?.();
   flushPlayback = null;
-  render();
+  if (state) render();
 });
 window.addEventListener('pagehide', event => { if (!event.persisted) flushPlayback?.(); });
 window.addEventListener('hashchange', () => {

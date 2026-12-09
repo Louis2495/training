@@ -163,6 +163,17 @@ async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
     }
     return persist(workspace);
   }
+  if (resource === 'users' && id && method === 'PATCH') {
+    validatePassword(data.password);
+    const password = await hash(data.password);
+    workspace = read();
+    canAdmin(signedIn(workspace, token));
+    const account = workspace.users.find(user => user.id === id);
+    if (!account) fail('Account not found.', 404);
+    account.password = password;
+    revokeSessions(workspace, id);
+    return persist(workspace);
+  }
   if (resource === 'users' && (method === 'POST' || method === 'PUT')) {
     const name = data.name.trim();
     const email = data.email.trim().toLowerCase();
