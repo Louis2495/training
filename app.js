@@ -146,14 +146,14 @@ function card(video) {
 function stats(interactive = false) {
   const entries = state.videos.map(video => record(user().id, video.id));
   const counts = [
-    ['grid', state.videos.length, 'Total videos', ''],
-    ['clock', entries.filter(entry => entry.ranges.length && !entry.complete).length, 'In progress', 'in-progress'],
-    ['check', entries.filter(entry => entry.complete).length, 'Completed', 'completed'],
+    ['grid', state.videos.length, 'Total videos', 'all'],
     ['shield', state.required?.length || 0, 'Required', 'required'],
+    ['check', entries.filter(entry => entry.complete).length, 'Completed', 'completed'],
+    ['clock', entries.filter(entry => entry.ranges.length && !entry.complete).length, 'In progress', 'in-progress'],
   ];
   return `<div class="stats">${counts.map(([glyph, value, label, filter]) => {
-    const body = `<span class="stat-icon">${icon(glyph)}</span><span><strong>${value}</strong><small>${label}</small></span>`;
-    return interactive && filter
+    const body = `<span class="stat-icon stat-icon-${glyph}">${icon(glyph)}</span><span><strong>${value}</strong><small>${label}</small></span>`;
+    return interactive
       ? `<button class="stat" data-progress="${filter}" aria-pressed="${progressFilter === filter}" aria-controls="progress-results">${body}</button>`
       : `<div class="stat">${body}</div>`;
   }).join('')}</div>`;
@@ -190,8 +190,9 @@ function library() {
   updateList();
 }
 function progress() {
-  const labels = { 'in-progress': 'In progress', completed: 'Completed', required: 'Required' };
+  const labels = { all: 'All videos', required: 'Required', completed: 'Completed', 'in-progress': 'In progress' };
   const videos = state.videos.filter(video => {
+    if (progressFilter === 'all') return true;
     if (progressFilter === 'required') return state.required?.includes(video.id);
     const entry = record(user().id, video.id);
     if (progressFilter === 'completed') return entry.complete;
@@ -201,7 +202,7 @@ function progress() {
     ${stats(true)}<div id="progress-results">${progressFilter ? `<section aria-labelledby="progress-title">
       <div class="section-head"><h2 id="progress-title">${labels[progressFilter]}</h2></div>
       ${videos.length ? `<div class="video-list">${videos.map(card).join('')}</div>` : '<p class="empty">There are no videos in this list yet.</p>'}</section>`
-      : '<p class="muted">Select In progress, Completed, or Required to see those videos.</p>'}</div>`;
+      : '<p class="muted">Select a box to see its videos.</p>'}</div>`;
 }
 function table(columns, rows) {
   return `<div class="table-wrap"><table><thead><tr>${columns.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;

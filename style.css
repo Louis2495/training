@@ -217,11 +217,11 @@ main {
   background: #2c2542;
   color: var(--accent);
 }
-.stat:nth-child(2) .stat-icon {
+.stat-icon-clock {
   background: #23354a;
   color: #9ec8ff;
 }
-.stat:nth-child(3) .stat-icon {
+.stat-icon-check {
   background: #1c3b36;
   color: var(--green);
 }
@@ -673,7 +673,7 @@ button.stat[aria-pressed="true"] {
   border-color: var(--accent);
   background: #211c34;
 }
-.stat:nth-child(4) .stat-icon {
+.stat-icon-shield {
   background: #382a20;
   color: #ffd2a0;
 }
