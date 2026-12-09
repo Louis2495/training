@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0e1018" />
+    <title>Uptrack — Team training</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="top-inner">
+        <a class="brand" href="#library"
+          ><span class="brand-icon" data-icon="bolt"></span> Uptrack<span
+            class="brand-dot"
+            >.</span
+          ></a
+        >
+        <nav aria-label="Main navigation">
+          <a href="#library"><span data-icon="grid"></span> Library</a
+          ><a href="#progress"><span data-icon="chart"></span> My progress</a
+          ><a href="#admin" id="admin-link"
+            ><span data-icon="shield"></span> Admin</a
+          >
+        </nav>
+        <button class="profile" id="profile">
+          <span class="avatar" id="initials"></span
+          ><span id="profile-name"></span><span data-icon="down"></span>
+        </button>
+      </div>
+    </header>
+    <main id="main"></main>
+    <footer>
+      <span><strong>Uptrack</strong> · Team training</span
+      ><span>Demo workspace · Data stays in this browser</span>
+    </footer>
+    <dialog id="dialog"><div id="dialog-body"></div></dialog>
+    <p id="toast" role="status" hidden></p>
+  </body>
+</html>
