@@ -1,3 +1,4 @@
+import { apiOrigin } from './config.js';
 import { transcripts } from './transcripts.js';
 
 const paths = {
@@ -10,49 +11,25 @@ const paths = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
-  sparkle: '<path d="M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>'
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[char]);
-const samples = [
-  ['digital', 'Digital security basics', 'Security', 'Spot unusual requests and keep company accounts secure.', 12],
-  ['welcome', 'Welcome to the team', 'Onboarding', 'Find your footing and make the most of your first week.', 13],
-  ['privacy', 'Handling sensitive information', 'Security', 'Keep employee and customer information in the right places.', 14],
-  ['safety', 'Workplace safety essentials', 'Compliance', 'Recognize hazards and know how to report them.', 15],
-  ['tools', 'Getting started with team tools', 'Onboarding', 'Get comfortable with your team’s everyday tools.', 16],
-  ['communication', 'Communicating with care', 'Workplace', 'Share clear updates and make teamwork easier.', 17]
-];
-const key = 'uptrack-workspace-v1';
 const categories = ['Security', 'Onboarding', 'Compliance', 'Workplace'];
-function createWorkspace() {
-  return {
-    users: [
-      { id: 'owner', name: 'Louis Anderson', email: 'louisanderson477@gmail.com', role: 'admin' },
-      { id: 'learner', name: 'Jordan Lee', email: 'jordan@example.com', role: 'learner' }
-    ],
-    active: 'owner',
-    videos: samples.map(([id, title, category, description, duration], cover) => ({
-      id, title, category, description, duration, cover, url: `./videos/${id}.mp4`
-    })),
-    progress: {}
-  };
-}
-let state;
-try { state = JSON.parse(localStorage.getItem(key)) || createWorkspace(); }
-catch { state = createWorkspace(); }
+const sessionKey = 'uptrack-session';
+let token = sessionStorage.getItem(sessionKey);
+let state = null;
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const dialogBody = document.querySelector('#dialog-body');
 const toast = document.querySelector('#toast');
 let timer;
 let flushPlayback = null;
-let filter = 'All videos';
 let search = '';
 let adminTab = 'progress';
-const user = () => state.users.find(person => person.id === state.active) || state.users[0];
+const user = () => state.users.find(person => person.id === state.active);
 const record = (person, video) => state.progress[person]?.[video] || { ranges: [], duration: 0, resume: 0 };
 const percent = entry => entry.complete ? 100 : entry.duration
   ? Math.min(99, Math.floor(100 * entry.ranges.reduce((sum, [start, end]) => sum + end - start, 0) / entry.duration)) : 0;
@@ -63,9 +40,67 @@ function notify(message) {
   clearTimeout(timer);
   timer = setTimeout(() => { toast.hidden = true; }, 4200);
 }
-function save() {
-  try { localStorage.setItem(key, JSON.stringify(state)); return true; }
-  catch { notify('Browser storage is unavailable. Changes last until you close or reload this page.'); return false; }
+async function request(path, { method = 'GET', data, keepalive } = {}) {
+  const headers = {};
+  const requestToken = token;
+  if (requestToken) headers.Authorization = `Bearer ${requestToken}`;
+  if (data) headers['Content-Type'] = 'application/json';
+  let response;
+  try {
+    response = await fetch(`${apiOrigin}/api/${path}`, {
+      method, headers, body: data && JSON.stringify(data), keepalive,
+    });
+  } catch {
+    throw new Error('Uptrack could not reach the account server. Please try again.');
+  }
+  const content = await response.json().catch(() => null);
+  if (response.status === 401 && requestToken && requestToken === token) clearSession();
+  if (!content || !response.ok) {
+    throw new Error(content?.error || 'The Uptrack account server is unavailable.');
+  }
+  return content;
+}
+function clearSession() {
+  token = null;
+  state = null;
+  sessionStorage.removeItem(sessionKey);
+  if (dialog.open) dialog.close();
+  render();
+}
+async function refresh() {
+  state = await request('workspace');
+}
+function signIn(message = '') {
+  const configured = apiOrigin || !location.hostname.endsWith('.github.io');
+  main.innerHTML = `<section class="panel signin"><h1>Sign in to Uptrack</h1>
+    ${configured ? `<p class="muted">Enter your work email and password to access training.</p>
+      <form class="form">
+        <label>Work email<input type="email" name="email" autocomplete="username" required maxlength="160"></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
+        <p class="error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
+        <button class="primary" type="submit">Sign in</button>
+      </form>` : '<p class="muted">This site needs an Uptrack account server. Contact your workspace administrator.</p>'}
+    </section>`;
+  const signInForm = main.querySelector('form');
+  signInForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = signInForm.querySelector('button');
+    submit.disabled = true;
+    try {
+      const data = Object.fromEntries(new FormData(signInForm));
+      ({ token } = await request('login', { method: 'POST', data }));
+      await refresh();
+      sessionStorage.setItem(sessionKey, token);
+      render();
+    } catch (error) {
+      token = null;
+      const notice = signInForm.querySelector('.error');
+      notice.textContent = error.message;
+      notice.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  });
 }
 function durationText(seconds) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -90,39 +125,29 @@ function stats() {
     ['check', entries.filter(entry => entry.complete).length, 'Completed']
   ].map(([glyph, value, label]) => `<div class="stat"><span class="stat-icon">${icon(glyph)}</span><div><strong>${value}</strong><small>${label}</small></div></div>`).join('')}</div>`;
 }
-function updateCards() {
-  const visible = state.videos.filter(video => (filter === 'All videos' || video.category === filter) &&
-    `${video.title} ${video.category} ${video.description}`.toLowerCase().includes(search.trim().toLowerCase()));
+function updateList() {
+  const query = search.trim().toLowerCase();
+  const visible = state.videos.filter(video =>
+    `${video.title} ${video.category} ${video.description}`.toLowerCase().includes(query));
   document.querySelector('#results').innerHTML = visible.length
-    ? `<div class="cards">${visible.map(card).join('')}</div>`
-    : '<p class="empty">No videos match your filters.</p>';
+    ? `<div class="video-list">${visible.map(card).join('')}</div>`
+    : `<p class="empty">${query ? 'No videos match your search.' : 'The video library is empty.'}</p>`;
 }
 function library() {
-  const first = state.videos.find(video => {
-    const entry = record(user().id, video.id);
-    return entry.ranges.length && !entry.complete;
-  }) || state.videos.find(video => !record(user().id, video.id).complete) || state.videos[0];
-  main.innerHTML = `<section class="hero">
-    <div class="hero-art" aria-hidden="true"><span class="orbit"></span><span class="orbit"></span><span class="orbit"></span>
-      <span class="hero-play">${icon('play')}</span><span class="spark one">✦</span><span class="spark two">✧</span><span class="spark three">✦</span></div>
-    <div class="hero-content"><span class="eyebrow">${icon('sparkle')} Team learning hub</span>
-    <h1>Learn something<br>good today.</h1><p>Watch your training videos and pick up where you left off.</p>
-    ${first ? `<button class="primary" data-play="${first.id}">${icon('play')} ${record(user().id, first.id).ranges.length ? 'Continue training' : 'Start training'}</button>` : ''}</div></section>
-    ${stats()}<section><div class="section-head"><h2>Video library</h2></div>
-    <div class="toolbar"><div class="filters" aria-label="Video category">${['All videos', ...categories].map(category =>
-      `<button class="chip" data-filter="${category}" aria-pressed="${filter === category}">${category}</button>`).join('')}</div>
+  main.innerHTML = `${stats()}<section>
+    <div class="section-head"><h1>Video library</h1>
     <label class="search">${icon('search')}<input type="search" aria-label="Search videos" placeholder="Search videos…" value="${escape(search)}"></label></div>
     <div id="results"></div></section>`;
   main.querySelector('input[type=search]').addEventListener('input', event => {
     search = event.target.value;
-    updateCards();
+    updateList();
   });
-  updateCards();
+  updateList();
 }
 function progress() {
   const started = state.videos.filter(video => record(user().id, video.id).ranges.length);
   main.innerHTML = `<header class="page-head"><div><h1>My progress</h1><p>See what you’ve watched and pick up where you left off.</p></div></header>
-    ${stats()}${started.length ? `<div class="cards">${started.map(card).join('')}</div>`
+    ${stats()}${started.length ? `<div class="video-list">${started.map(card).join('')}</div>`
       : '<div class="empty">You haven’t started a video yet. <a class="secondary" href="#library">Browse the library</a></div>'}`;
 }
 function table(columns, rows) {
@@ -137,7 +162,7 @@ function admin() {
   } else if (adminTab === 'people') {
     content = table(['Name', 'Email', 'Role', 'Actions'], state.users.map(person =>
       `<tr><td>${escape(person.name)}</td><td>${escape(person.email)}</td><td><span class="badge">${person.role === 'admin' ? 'Administrator' : 'Learner'}</span></td>
-      <td><button class="secondary" data-edit="${person.id}">Edit profile</button></td></tr>`));
+      <td><button class="secondary" data-edit="${person.id}">Edit account</button></td></tr>`));
   } else {
     content = table(['Name', 'Completed', 'In progress', 'Actions'], state.users.map(person => {
       const entries = state.videos.map(video => record(person.id, video.id));
@@ -145,15 +170,21 @@ function admin() {
         <td>${entries.filter(entry => entry.ranges.length && !entry.complete).length}</td><td><button class="secondary" data-report="${person.id}">View details</button></td></tr>`;
     }));
   }
-  main.innerHTML = `<header class="page-head"><div><h1>Admin workspace</h1><p>Manage the library, team profiles, and training progress in this browser.</p></div></header>
+  main.innerHTML = `<header class="page-head"><div><h1>Admin workspace</h1><p>Manage the library, employee accounts, and training progress.</p></div></header>
     <div class="toolbar"><div class="filters" aria-label="Admin section">${[['progress', 'Team progress'], ['videos', 'Manage videos'], ['people', 'People']].map(([tab, label]) =>
     `<button class="chip" data-tab="${tab}" aria-pressed="${adminTab === tab}">${label}</button>`).join('')}</div>
     ${adminTab === 'videos' ? `<button class="primary" data-add="video">${icon('plus')} Add video</button>` : ''}
-    ${adminTab === 'people' ? `<button class="primary" data-add="person">${icon('plus')} Add profile</button>` : ''}</div>
+    ${adminTab === 'people' ? `<button class="primary" data-add="person">${icon('plus')} Add account</button>` : ''}</div>
     <div class="panel">${content}</div>`;
 }
 function render() {
-  const person = user();
+  const person = state && user();
+  document.querySelector('.top nav').hidden = !person;
+  document.querySelector('#profile').hidden = !person;
+  if (!person) {
+    signIn();
+    return;
+  }
   document.querySelector('#initials').textContent = person.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
   document.querySelector('#profile-name').textContent = person.name;
   document.querySelector('#admin-link').hidden = person.role !== 'admin';
@@ -169,37 +200,40 @@ function open(title, content, player = false) {
   dialog.classList.toggle('player', player);
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   dialogBody.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2><button class="close" data-close aria-label="Close">×</button></div>${content}`;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
 }
 function form(title, fields, submitLabel, submit) {
   open(title, `<form class="form">${fields}<p class="error" role="alert" hidden></p><div class="actions">
     <button class="primary" type="submit">${submitLabel}</button><button class="secondary" type="button" data-close>Cancel</button></div></form>`);
   const element = dialogBody.querySelector('form');
-  element.addEventListener('submit', event => {
+  element.addEventListener('submit', async event => {
     event.preventDefault();
-    const error = submit(Object.fromEntries(new FormData(element)));
-    if (error) {
+    const button = element.querySelector('[type=submit]');
+    button.disabled = true;
+    try {
+      await submit(Object.fromEntries(new FormData(element)));
+      if (dialogBody.contains(element)) dialog.close();
+    } catch (error) {
       const message = element.querySelector('.error');
-      message.textContent = error;
+      message.textContent = error.message;
       message.hidden = false;
-    } else dialog.close();
+    } finally {
+      button.disabled = false;
+    }
   });
 }
 function editPerson(person) {
-  form(person ? 'Edit profile' : 'Add profile', `
+  form(person ? 'Edit account' : 'Add account', `
     <label>Full name<input name="name" maxlength="80" value="${escape(person?.name)}" required></label>
     <label>Email<input name="email" type="email" maxlength="160" value="${escape(person?.email)}" required></label>
-    <label>Role<select name="role"><option value="learner">Learner</option><option value="admin" ${person?.role === 'admin' ? 'selected' : ''}>Administrator</option></select></label>`,
-    'Save profile', input => {
-      const name = input.name.trim();
-      const email = input.email.trim().toLowerCase();
-      if (!name) return 'Enter a name.';
-      if (state.users.some(other => other.id !== person?.id && other.email.toLowerCase() === email)) return 'This email already belongs to a profile.';
-      if (person?.role === 'admin' && input.role !== 'admin' && state.users.filter(other => other.role === 'admin').length === 1) return 'Keep at least one administrator.';
-      const updated = { id: person?.id || crypto.randomUUID(), name, email, role: input.role };
-      if (person) Object.assign(person, updated);
-      else state.users.push(updated);
-      if (save()) notify('Profile saved.');
+    <label>Role<select name="role"><option value="learner">Learner</option><option value="admin" ${person?.role === 'admin' ? 'selected' : ''}>Administrator</option></select></label>
+    <label>${person ? 'New password (optional)' : 'Initial password'}<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" ${person ? '' : 'required'}></label>
+    <p class="muted">Use at least 12 characters. Employees can change their password after signing in.</p>`,
+    'Save account', async data => {
+      await request(person ? `users/${person.id}` : 'users', { method: person ? 'PUT' : 'POST', data });
+      if (person?.id === state.active && data.password) clearSession();
+      else await refresh();
+      notify('Account saved.');
     });
 }
 function addVideo() {
@@ -209,23 +243,28 @@ function addVideo() {
     <p class="muted">Use a direct HTTPS link to a playable video file, such as MP4 or WebM.</p>
     <label>Category<select name="category">${categories.map(category => `<option>${category}</option>`).join('')}</select></label>
     <label>Description<textarea name="description" maxlength="300" rows="2" required></textarea></label>`,
-    'Add video', input => {
-      const url = new URL(input.url);
-      if (url.protocol !== 'https:' || url.username || url.password) return 'Enter an HTTPS URL without embedded credentials.';
-      if (!input.title.trim() || !input.description.trim()) return 'Enter a title and description.';
-      state.videos.unshift({ id: crypto.randomUUID(), title: input.title.trim(), description: input.description.trim(),
-        url: url.href, category: input.category, cover: categories.indexOf(input.category), duration: 0 });
-      if (save()) notify('Video added.');
+    'Add video', async data => {
+      await request('videos', { method: 'POST', data });
+      await refresh();
+      notify('Video added.');
     });
 }
 function deleteVideo(video) {
   open('Delete video?', `<p class="muted">Remove ${escape(video.title)} and its watch history from this workspace?</p>
     <div class="actions" style="margin-top:15px"><button class="secondary danger" id="confirm-delete">Delete video</button><button class="secondary" data-close>Cancel</button></div>`);
-  dialogBody.querySelector('#confirm-delete').onclick = () => {
-    state.videos = state.videos.filter(item => item.id !== video.id);
-    for (const entries of Object.values(state.progress)) delete entries[video.id];
-    if (save()) notify('Video deleted.');
-    dialog.close();
+  dialogBody.querySelector('#confirm-delete').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await request(`videos/${video.id}`, { method: 'DELETE' });
+      await refresh();
+      notify('Video deleted.');
+      if (button.isConnected) dialog.close();
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      button.disabled = false;
+    }
   };
 }
 function report(person) {
@@ -234,14 +273,31 @@ function report(person) {
       `<tr><td>${escape(video.title)}</td><td>${status(record(person.id, video.id))}</td></tr>`))
     : '<p class="muted">There are no videos in the library.</p>');
 }
-function profiles() {
-  form('Switch demo profile', `<p class="muted">Try the learner and admin views using profiles stored in this browser.</p>
-    <label>Profile<select name="person">${state.users.map(person =>
-      `<option value="${person.id}" ${person.id === user().id ? 'selected' : ''}>${escape(person.name)} · ${person.role === 'admin' ? 'Admin' : 'Learner'}</option>`).join('')}</select></label>`,
-    'Switch profile', input => {
-      state.active = input.person;
-      save();
+function account() {
+  open('Your account', `<p class="muted">${escape(user().email)}</p>
+    <div class="actions account-actions"><button class="secondary" id="change-password">Change password</button>
+    <button class="secondary" id="sign-out">Sign out</button></div>`);
+  dialogBody.querySelector('#change-password').onclick = () => {
+    // Replace the account dialog without waiting for its close event.
+    form('Change password', `<label>Current password<input name="current" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <p class="muted">Use at least 12 characters.</p>`, 'Change password', async data => {
+      await request('password', { method: 'PUT', data });
+      notify('Password changed.');
     });
+  };
+  dialogBody.querySelector('#sign-out').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await request('logout', { method: 'POST' });
+      clearSession();
+    } catch (error) {
+      if (token) notify(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 function mergeRanges(ranges, played, duration) {
   const combined = [...ranges];
@@ -285,7 +341,7 @@ function play(video) {
   let lastSaved = 0;
   const persist = (force = false) => {
     const duration = player.duration;
-    if (!Number.isFinite(duration) || duration <= 0) return;
+    if (!state || !token || !Number.isFinite(duration) || duration <= 0) return;
     const before = record(person, video.id);
     const ranges = mergeRanges(before.ranges, player.played, duration);
     if (!ranges.length) return;
@@ -296,8 +352,14 @@ function play(video) {
     watchMeter.innerHTML = meter(entry);
     if (force || complete !== before.complete || Date.now() - lastSaved >= 2000) {
       lastSaved = Date.now();
-      const saved = save();
-      if (saved && complete && !before.complete) notify('Training complete!');
+      request(`progress/${video.id}`, { method: 'PUT', data: entry, keepalive: force })
+        .then(() => {
+          if (complete && !before.complete) notify('Training complete!');
+        })
+        .catch(error => {
+          lastSaved = 0;
+          if (token) notify(error.message);
+        });
     }
   };
   player.addEventListener('timeupdate', () => persist());
@@ -310,17 +372,17 @@ main.addEventListener('click', event => {
   if (!button) return;
   const data = button.dataset;
   if (data.play) return play(state.videos.find(video => video.id === data.play));
-  if (data.filter) {
-    filter = data.filter;
-    main.querySelectorAll('[data-filter]').forEach(chip => chip.setAttribute('aria-pressed', chip === button));
-    updateCards();
-  }
-  if (user().role !== 'admin') return;
+  if (!state || user().role !== 'admin') return;
   if (data.tab) { adminTab = data.tab; render(); }
   if (data.add === 'video') addVideo();
   if (data.add === 'person') editPerson();
   if (data.edit) editPerson(state.users.find(person => person.id === data.edit));
-  if (data.report) report(state.users.find(person => person.id === data.report));
+  if (data.report) {
+    refresh().then(() => {
+      const person = state?.users.find(item => item.id === data.report);
+      if (person && user().role === 'admin' && location.hash === '#admin' && !dialog.open) report(person);
+    }).catch(error => { if (token) notify(error.message); });
+  }
   if (data.delete) deleteVideo(state.videos.find(video => video.id === data.delete));
 });
 dialog.addEventListener('click', event => {
@@ -332,7 +394,22 @@ dialog.addEventListener('close', () => {
   render();
 });
 window.addEventListener('pagehide', () => flushPlayback?.());
-window.addEventListener('hashchange', () => { if (dialog.open) dialog.close(); else render(); });
-document.querySelector('#profile').addEventListener('click', profiles);
+window.addEventListener('hashchange', () => {
+  if (dialog.open) dialog.close();
+  else render();
+  if (location.hash === '#admin' && state && user().role === 'admin') {
+    refresh().then(() => { if (location.hash === '#admin' && !dialog.open) render(); })
+      .catch(error => { if (token) notify(error.message); });
+  }
+});
+document.querySelector('#profile').addEventListener('click', account);
 document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
-render();
+if (token) {
+  main.innerHTML = '<p class="muted" role="status">Loading your workspace…</p>';
+  refresh().then(render).catch(error => {
+    clearSession();
+    signIn(error.message);
+  });
+} else {
+  render();
+}

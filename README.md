@@ -1,17 +1,29 @@
 # Uptrack
 
-Uptrack is a GitHub Pages–ready training video tracker for trying a learner and administrator workflow in one browser. It opens as the demo administrator, Louis Anderson (louisanderson477@gmail.com). Use the profile menu to switch to Jordan Lee and try the learner experience.
+Uptrack is a training video tracker with email and password sign-in, a searchable list, and shared team progress. The library comes with six sample lessons. Learners can resume a video, and seeking past a section leaves it incomplete until the section plays.
 
-- **Library** supports search and category filters. Six short sample lessons are bundled.
-- **My progress** displays watch coverage and resumes unfinished videos. Rewatching a section does not add extra credit. Skipping ahead leaves the skipped section incomplete.
-- **Admin** shows progress by person and video. Manage videos using direct HTTPS links to MP4 or WebM files. Under People, create profiles, edit names and emails, and assign the Administrator role. Deleting a video also removes its watch history in the browser.
+## Run locally
 
-## Run and publish
+Use Node.js 24 or later. There are no packages to install. On first startup, provide an administrator password of at least 12 characters through `UPTRACK_ADMIN_PASSWORD`. In Bash, enter it without displaying it:
 
-Run `npx http-server . -p 3000 -c-1` from the repository root and open `http://localhost:3000/`.
+```bash
+read -rs -p "Initial Uptrack admin password: " UPTRACK_ADMIN_PASSWORD
+printf '\n'
+UPTRACK_ADMIN_PASSWORD="$UPTRACK_ADMIN_PASSWORD" HOST=127.0.0.1 node server.mjs
+```
 
-In the repository's **Settings → Pages**, choose **Deploy from a branch**, then **main** and **/(root)**. The site uses relative asset URLs so it also works at a project path such as `/training/`.
+Open `http://localhost:3000/` and sign in as **louisanderson477@gmail.com** with the password you entered. Startup stores a password hash in the database. On subsequent starts, omit `UPTRACK_ADMIN_PASSWORD`. Set `UPTRACK_DB` to an absolute path on persistent storage when deploying or backing up the database.
 
-## Demo scope
+Open **Admin → People** to create employee accounts, assign administrator access, edit names and emails, or reset passwords. Share initial passwords privately. Employees can change their passwords from the account menu. Use **Manage videos** to add direct HTTPS MP4 or WebM URLs and delete videos. **Team progress** shows each employee’s status per video.
 
-Profiles, catalog edits, and watch history use local browser storage. Switching profiles simulates role-specific views. Anyone with access to that browser profile can switch to an administrator, and clearing site data resets the workspace. Data does not sync between browsers or devices. A company rollout with private videos, authenticated accounts, and centralized reporting needs authentication and shared storage that enforce access on the server. Use sample data on the Pages demo.
+## Deploy with GitHub Pages
+
+1. Run `node server.mjs` on a Node.js 24+ host behind HTTPS. Give it persistent storage, set `UPTRACK_DB` to a database path on that storage, and supply `UPTRACK_ADMIN_PASSWORD` through the host’s secret settings on first startup. Set `UPTRACK_PAGES_ORIGIN` to the frontend’s exact origin, for example `https://louis2495.github.io`, without the repository path. The host can set `PORT` as needed.
+2. Set `apiOrigin` in `config.js` to the API’s HTTPS origin and push that configuration to `main`. The origin is a public URL. Keep passwords and database files out of Git.
+3. In **Settings → Pages**, choose **Deploy from a branch**, then **main** and **/(root)**. The public Pages site loads the sign-in screen. The API enforces employee and administrator permissions and stores progress.
+
+The Node server can also serve the frontend and API under one HTTPS origin. Leave `apiOrigin` blank for that setup.
+
+Only the demo media is bundled in the repository. Host company videos where your employees are authorized to access them. Uptrack can restrict who sees catalog entries, but the video host controls who can open a direct link. Completion records playback coverage as reported by the browser and does not establish attention or prevent deliberate falsification by an authenticated user.
+
+The earlier demo used browser-local profiles and watch history. Those records stay in the original browser and are not imported into authenticated accounts.
