@@ -4,11 +4,11 @@ Uptrack is a training video tracker with email and password sign-in, a searchabl
 
 ## Try the GitHub Pages version
 
-With the default `config.js`, open the site in your browser and create a test password for **louisanderson477@gmail.com**. After that, use **Sign in**. In **Admin → People**, add sample employee accounts, then sign out and sign in as an employee to test the workflow.
+With the default `config.js`, open the site and choose **Create an account**. Use **louisanderson477@gmail.com** to start the browser’s administrator account. Other sign-ups receive learner access. You can also add sample accounts under **Admin → People**.
 
 This mode checks passwords against salted hashes stored in the current browser. Accounts, catalog edits, and progress are tied to the current browser profile and site address. Other devices or browser profiles start a separate workspace. Anyone who can edit that browser’s stored data can bypass local controls. Use sample data and test passwords, and keep company records in the hosted-server version. Clearing site data removes the test workspace, including its passwords and progress.
 
-Use **Admin → Make required** to assign one or more videos to specific people or everyone in the workspace. Assigned videos appear under **Required** in each recipient’s library. Existing watch progress carries over.
+Use **Admin → Make required** to assign one or more videos to specific people or everyone in the workspace. Assigned videos appear under **Required** in each recipient’s library. Existing watch progress carries over. On **My progress**, select a count to view the corresponding list.
 
 ## Run the account server locally
 
@@ -22,7 +22,7 @@ UPTRACK_ADMIN_PASSWORD="$UPTRACK_ADMIN_PASSWORD" HOST=127.0.0.1 node server.mjs
 
 Open `http://localhost:3000/` and sign in as **louisanderson477@gmail.com** with the password you entered. Startup stores a password hash in the database. On subsequent starts, omit `UPTRACK_ADMIN_PASSWORD`. Set `UPTRACK_DB` to an absolute path on persistent storage when deploying or backing up the database.
 
-Open **Admin → People** to create employee accounts, assign administrator access, edit names and emails, or reset passwords. Share initial passwords privately. Employees can change their passwords from the account menu. Use **Manage videos** to add direct HTTPS MP4 or WebM URLs and delete videos. **Team progress** shows each employee’s status per video.
+Open **Admin → People** to create employee accounts, assign administrator access, edit names and emails, or reset passwords. Share initial passwords privately. Employees can change their passwords from the account menu. Use **Manage videos** to upload MP4 or WebM files up to 32 MB, add embeddable YouTube links, attach optional thumbnails, and delete videos. **Team progress** shows each employee’s status per video.
 
 ## Deploy shared accounts with GitHub Pages
 
@@ -32,6 +32,6 @@ Open **Admin → People** to create employee accounts, assign administrator acce
 
 The Node server can also serve the frontend and API under one HTTPS origin. Leave `apiOrigin` blank for that setup.
 
-Only the demo media is bundled in the repository. Host company videos where your employees are authorized to access them. Uptrack can restrict who sees catalog entries, but the video host controls who can open a direct link. Completion records playback coverage as reported by the browser and does not establish attention or prevent deliberate falsification by an authenticated user.
+Only the demo media is bundled in the repository. Browser-mode uploads stay in that browser. Server-mode uploads are stored in its database. YouTube controls playback for linked videos. An unlisted YouTube link is viewable by anyone who has it. Completion records playback coverage as reported by the browser and does not establish attention or prevent deliberate falsification by an authenticated user.
 
 The original profile-switching demo and the browser-local password mode use separate storage. The browser-local password workspace and the account server also use separate data.

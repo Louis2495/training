@@ -1,9 +1,10 @@
 import { samples } from './samples.js';
+import { videoDetails, videoLimit, videoTypes } from './video-media.js';
+import { mediaFile } from './local-media.js';
 import { assignmentSelection } from './assignments.js';
 
 export const browserWorkspaceKey = 'uptrack-browser-workspace';
 const adminEmail = 'louisanderson477@gmail.com';
-const categories = ['Security', 'Onboarding', 'Compliance', 'Workplace'];
 const toHex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 
 function read() {
@@ -50,9 +51,6 @@ function revokeSessions(workspace, person, except) {
     if (session.id === person && id !== except) delete workspace.sessions[id];
   }
 }
-export function needsBrowserSetup() {
-  return !read();
-}
 
 export function browserRequest(path, options) {
   const run = () => handleRequest(path, options);
@@ -61,20 +59,25 @@ export function browserRequest(path, options) {
 
 async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
   let workspace = read();
-  if (path === 'setup' && method === 'POST') {
-    if (workspace) fail('This browser already has an administrator.', 409);
+  if (path === 'signup' && method === 'POST') {
+    const name = data.name.trim();
+    const email = data.email.trim().toLowerCase();
+    if (!name || name.length > 80 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Enter a name and valid email.');
     validatePassword(data.password);
     const password = await hash(data.password);
-    if (read()) fail('This browser already has an administrator.', 409);
-    const owner = { id: crypto.randomUUID(), name: 'Louis Anderson', email: adminEmail, role: 'admin', password };
-    return persist({
-      users: [owner],
+    workspace = read() || {
+      users: [],
       sessions: {},
       progress: {},
-      videos: samples.map(([id, title, category, description, duration], cover) => ({
-        id, title, category, description, duration, cover, url: `./videos/${id}.mp4`,
+      videos: samples.map(([id, title, description, duration], cover) => ({
+        id, title, description, duration, cover, url: `./videos/${id}.mp4`,
       })),
-    });
+    };
+    if (workspace.users.some(user => user.email === email)) fail('This email already belongs to an account.', 409);
+    const role = email === adminEmail && !workspace.users.some(user => user.role === 'admin') ? 'admin' : 'learner';
+    if (email === adminEmail && role !== 'admin') fail('Ask an administrator to create an account for this email.', 403);
+    workspace.users.push({ id: crypto.randomUUID(), name, email, role, password });
+    return persist(workspace);
   }
   if (path === 'login' && method === 'POST') {
     const person = workspace?.users.find(user => user.email === data.email.trim().toLowerCase());
@@ -95,6 +98,13 @@ async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
     return { token };
   }
   let person = signedIn(workspace, token);
+  if (path.startsWith('media/') && method === 'GET') {
+    const id = path.slice(6);
+    if (!workspace.videos.some(video => video.id === id && video.uploaded)) fail('Video file not found.', 404);
+    const file = await mediaFile(id, 'get');
+    if (!file) fail('This video file is missing from browser storage.', 404);
+    return file;
+  }
   if (path === 'workspace' && method === 'GET') {
     const admin = person.role === 'admin';
     return {
@@ -176,24 +186,32 @@ async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
     return persist(workspace);
   }
   if (resource === 'videos' && method === 'POST') {
-    const title = data.title.trim();
-    const description = data.description.trim();
-    let url;
-    try { url = new URL(data.url); }
-    catch { fail('Enter a direct HTTPS video URL.'); }
-    if (url.protocol !== 'https:' || url.username || url.password) fail('Enter a direct HTTPS video URL.');
-    const cover = categories.indexOf(data.category);
-    if (cover < 0 || !title || !description) fail('Check the video details.');
-    workspace.videos.unshift({ id: crypto.randomUUID(), title, description, category: data.category, url: url.href, cover, duration: 0 });
-    return persist(workspace);
+    const { title, description, youtube, thumbnail } = videoDetails(data);
+    const file = data.file;
+    if (Boolean(file) === Boolean(youtube)) fail('Choose a video file or enter a valid YouTube link.');
+    const id = crypto.randomUUID();
+    if (file) {
+      if (!videoTypes.includes(file.type) || !file.size || file.size > videoLimit) fail('Choose an MP4 or WebM file up to 32 MB.');
+      await mediaFile(id, 'put', file);
+    }
+    workspace.videos.unshift({ id, title, description, youtube, thumbnail, uploaded: Boolean(file), cover: 0, duration: 0 });
+    try {
+      return persist(workspace);
+    } catch (error) {
+      if (file) await mediaFile(id, 'delete');
+      throw error;
+    }
   }
   if (resource === 'videos' && id && method === 'DELETE') {
+    const uploaded = workspace.videos.some(video => video.id === id && video.uploaded);
     workspace.videos = workspace.videos.filter(video => video.id !== id);
     for (const entries of Object.values(workspace.progress)) delete entries[id];
     for (const [personId, videos] of Object.entries(workspace.assignments || {})) {
       workspace.assignments[personId] = videos.filter(videoId => videoId !== id);
     }
-    return persist(workspace);
+    const result = persist(workspace);
+    if (uploaded) await mediaFile(id, 'delete');
+    return result;
   }
   fail('Operation not found.', 404);
 }

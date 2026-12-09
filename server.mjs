@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { samples } from './samples.js';
+import { videoDetails, videoLimit, videoTypes } from './video-media.js';
 import { assignmentSelection } from './assignments.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -13,7 +14,6 @@ const dbPath = resolve(process.env.UPTRACK_DB || '.uptrack/data.sqlite');
 const port = Number(process.env.PORT || 3000);
 const allowedOrigin = process.env.UPTRACK_PAGES_ORIGIN;
 const adminEmail = 'louisanderson477@gmail.com';
-const categories = new Set(['Security', 'Onboarding', 'Compliance', 'Workplace']);
 const derive = promisify(scrypt);
 const sessionLifetime = 12 * 60 * 60 * 1000;
 const attempts = new Map();
@@ -34,6 +34,10 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS videos (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
     url TEXT NOT NULL, cover INTEGER NOT NULL, duration REAL NOT NULL, created INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS video_media (
+    video_id TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    thumbnail TEXT NOT NULL, youtube TEXT, content_type TEXT, bytes BLOB
   );
   CREATE TABLE IF NOT EXISTS assignments (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -74,8 +78,8 @@ if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
         randomUUID(), 'Louis Anderson', adminEmail, 'admin', password,
       );
       const insert = db.prepare('INSERT INTO videos VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-      samples.forEach(([id, title, category, description, duration], cover) => {
-        insert.run(id, title, category, description, `./videos/${id}.mp4`, cover, duration, -cover);
+      samples.forEach(([id, title, description, duration], cover) => {
+        insert.run(id, title, '', description, `./videos/${id}.mp4`, cover, duration, -cover);
       });
     }
     db.exec('COMMIT');
@@ -89,14 +93,14 @@ function json(res, status, payload) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(payload));
 }
-async function body(req) {
+async function body(req, limit = 65536) {
   if (!req.headers['content-type']?.startsWith('application/json')) fail(415, 'Send JSON data.');
-  if (Number(req.headers['content-length']) > 65536) fail(413, 'Request is too large.');
+  if (Number(req.headers['content-length']) > limit) fail(413, 'Request is too large.');
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 65536) fail(413, 'Request is too large.');
+    if (total > limit) fail(413, 'Request is too large.');
     chunks.push(chunk);
   }
   try {
@@ -153,7 +157,11 @@ function session(req) {
 function workspace(person) {
   const admin = person.role === 'admin';
   const users = admin ? db.prepare('SELECT id, name, email, role FROM users ORDER BY name').all() : [person];
-  const videos = db.prepare('SELECT id, title, category, description, url, cover, duration FROM videos ORDER BY created DESC').all();
+  const videos = db.prepare(`
+    SELECT id, title, description, url, cover, duration, thumbnail, youtube,
+      content_type IS NOT NULL AS uploaded
+    FROM videos LEFT JOIN video_media ON video_id = id ORDER BY created DESC
+  `).all();
   const rows = admin ? db.prepare('SELECT * FROM progress').all() :
     db.prepare('SELECT * FROM progress WHERE user_id = ?').all(person.id);
   const progress = {};
@@ -191,16 +199,28 @@ async function saveUser(input, id, authorize) {
   }
 }
 function writeVideo(input) {
-  const title = text(input.title, 100);
-  const description = text(input.description, 300);
-  if (!categories.has(input.category)) fail(400, 'Choose a video category.');
-  let url;
-  try { url = new URL(text(input.url, 4000)); }
-  catch { fail(400, 'Enter a direct HTTPS video URL.'); }
-  if (url.protocol !== 'https:' || url.username || url.password) fail(400, 'Enter a direct HTTPS video URL.');
-  db.prepare('INSERT INTO videos VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-    randomUUID(), title, input.category, description, url.href, [...categories].indexOf(input.category), 0, Date.now(),
-  );
+  const { title, description, thumbnail, youtube } = videoDetails(input);
+  const file = input.file;
+  if (Boolean(file) === Boolean(youtube)) fail(400, 'Choose a video file or enter a valid YouTube link.');
+  let bytes = null;
+  if (file) {
+    if (!videoTypes.includes(file.type) || typeof file.bytes !== 'string' ||
+        !/^[A-Za-z0-9+/]+=*$/.test(file.bytes)) fail(400, 'Choose an MP4 or WebM file up to 32 MB.');
+    bytes = Buffer.from(file.bytes, 'base64');
+    if (!bytes.length || bytes.length > videoLimit) fail(400, 'Choose an MP4 or WebM file up to 32 MB.');
+  }
+  const id = randomUUID();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('INSERT INTO videos VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+      id, title, '', description, '', 0, 0, Date.now(),
+    );
+    db.prepare('INSERT INTO video_media VALUES (?, ?, ?, ?, ?)').run(id, thumbnail, youtube, file?.type || null, bytes);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
 function saveProgress(person, id, input) {
   const video = db.prepare('SELECT duration FROM videos WHERE id = ?').get(id);
@@ -233,7 +253,7 @@ const assetTypes = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.webp': 'image/webp', '.ttf': 'font/ttf', '.mp4': 'video/mp4',
 };
-const assets = new Set(['index.html', 'app.js', 'config.js', 'style.css', 'transcripts.js', 'covers.webp', 'browser-accounts.js', 'samples.js', 'assignments.js',
+const assets = new Set(['index.html', 'app.js', 'config.js', 'style.css', 'transcripts.js', 'covers.webp', 'browser-accounts.js', 'samples.js', 'assignments.js', 'local-media.js', 'video-media.js', 'youtube-player.js',
   'fonts/dm-sans.ttf', 'fonts/space-grotesk.ttf', ...samples.map(([id]) => `videos/${id}.mp4`)]);
 function serveAsset(req, res, pathname) {
   const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
@@ -263,6 +283,13 @@ async function api(req, res, path) {
   const method = req.method;
   if (method === 'POST' && path === '/api/login') return login(req, res);
   const { person, hash } = session(req);
+  const mediaId = path.match(/^\/api\/media\/([a-z0-9-]+)$/)?.[1];
+  if (method === 'GET' && mediaId) {
+    const media = db.prepare('SELECT content_type, bytes FROM video_media WHERE video_id = ?').get(mediaId);
+    if (!media?.bytes) fail(404, 'Video file not found.');
+    res.writeHead(200, { 'Content-Type': media.content_type, 'Content-Length': media.bytes.length, 'Cache-Control': 'no-store' });
+    return res.end(media.bytes);
+  }
   if (method === 'GET' && path === '/api/workspace') return json(res, 200, workspace(person));
   if (method === 'POST' && path === '/api/logout') db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
   else if (method === 'PUT' && path === '/api/password') {
@@ -306,7 +333,7 @@ async function api(req, res, path) {
           throw error;
         }
       } else if (resource === 'videos' && method === 'POST' && !id) {
-        const input = await body(req);
+        const input = await body(req, Math.ceil(videoLimit / 3) * 4 + 300000);
         requireAdmin(req);
         writeVideo(input);
       } else if (resource === 'videos' && method === 'DELETE' && id) {

@@ -1,5 +1,7 @@
 import { apiOrigin, browserLocal } from './config.js';
-import { browserRequest, browserWorkspaceKey, needsBrowserSetup } from './browser-accounts.js';
+import { browserRequest, browserWorkspaceKey } from './browser-accounts.js';
+import { videoTypes, videoLimit, youtubeId } from './video-media.js';
+import { playYouTube } from './youtube-player.js';
 import { transcripts } from './transcripts.js';
 
 const paths = {
@@ -18,7 +20,6 @@ const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[char]);
-const categories = ['Security', 'Onboarding', 'Compliance', 'Workplace'];
 const sessionKey = browserLocal ? 'uptrack-browser-session' : 'uptrack-session';
 let token = sessionStorage.getItem(sessionKey);
 let state = null;
@@ -30,6 +31,7 @@ let timer;
 let flushPlayback = null;
 let search = '';
 let adminTab = 'progress';
+let progressFilter = '';
 const user = () => state.users.find(person => person.id === state.active);
 const record = (person, video) => state.progress[person]?.[video] || { ranges: [], duration: 0, resume: 0 };
 const percent = entry => entry.complete ? 100 : entry.duration
@@ -63,6 +65,7 @@ async function request(path, { method = 'GET', data, keepalive } = {}) {
   } catch {
     throw new Error('Uptrack could not reach the account server. Please try again.');
   }
+  if (response.ok && path.startsWith('media/')) return response.blob();
   const content = await response.json().catch(() => null);
   if (response.status === 401 && requestToken && requestToken === token) clearSession();
   if (!content || !response.ok) {
@@ -73,6 +76,7 @@ async function request(path, { method = 'GET', data, keepalive } = {}) {
 function clearSession() {
   token = null;
   state = null;
+  progressFilter = '';
   sessionStorage.removeItem(sessionKey);
   if (dialog.open) dialog.close();
   render();
@@ -80,36 +84,33 @@ function clearSession() {
 async function refresh() {
   state = await request('workspace');
 }
-function signIn(message = '') {
-  let firstRun;
-  try {
-    firstRun = browserLocal && needsBrowserSetup();
-  } catch {
-    main.innerHTML = '<section class="panel signin"><h1>Sign in to Uptrack</h1><p role="alert">Allow this site to save data in your browser, then reload.</p></section>';
-    return;
-  }
-  const adminEmail = 'louisanderson477@gmail.com';
-  main.innerHTML = `<section class="panel signin"><h1>${firstRun ? 'Set up your admin account' : 'Sign in to Uptrack'}</h1>
-    <p class="muted">${firstRun ? 'Choose a password of at least 12 characters.' : 'Enter your work email and password to access training.'}</p>
+function signIn(message = '', creating = false) {
+  main.innerHTML = `<section class="panel signin"><h1>${creating ? 'Create an account' : 'Sign in to Uptrack'}</h1>
+    <p class="muted">${creating ? 'Choose a password of at least 12 characters.' : 'Enter your email and password to access training.'}</p>
     ${browserLocal ? '<p class="demo-note">Test workspace. Accounts and progress stay in this browser. Use a test password.</p>' : ''}
     <form class="form">
-      <label>${firstRun ? 'Admin email' : 'Work email'}<input type="email" name="email" autocomplete="username" required maxlength="160" ${firstRun ? `value="${adminEmail}" readonly` : ''}></label>
-      <label>Password<input type="password" name="password" autocomplete="${firstRun ? 'new-password' : 'current-password'}" required maxlength="128" ${firstRun ? 'minlength="12"' : ''}></label>
-      ${firstRun ? '<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required maxlength="128"></label>' : ''}
+      ${creating ? '<label>Full name<input name="name" autocomplete="name" maxlength="80" required></label>' : ''}
+      <label>Email<input type="email" name="email" autocomplete="username" required maxlength="160"></label>
+      <label>Password<input type="password" name="password" autocomplete="${creating ? 'new-password' : 'current-password'}" required maxlength="128" ${creating ? 'minlength="12"' : ''}></label>
+      ${creating ? '<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required maxlength="128"></label>' : ''}
       <p class="error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
-      <button class="primary" type="submit">${firstRun ? 'Create admin & sign in' : 'Sign in'}</button>
+      <button class="primary" type="submit">${creating ? 'Create account' : 'Sign in'}</button>
     </form>
+    ${browserLocal ? `<button class="secondary auth-toggle" type="button">${creating ? 'Back to sign in' : 'Create an account'}</button>` : ''}
     </section>`;
   const signInForm = main.querySelector('form');
+  main.querySelector('.auth-toggle')?.addEventListener('click', () => signIn('', !creating));
   signInForm.addEventListener('submit', async event => {
     event.preventDefault();
     const submit = signInForm.querySelector('button');
+    const toggle = main.querySelector('.auth-toggle');
     submit.disabled = true;
+    if (toggle) toggle.disabled = true;
     try {
-      const { email, password, confirm } = Object.fromEntries(new FormData(signInForm));
-      if (firstRun) {
+      const { name, email, password, confirm } = Object.fromEntries(new FormData(signInForm));
+      if (creating) {
         if (password !== confirm) throw new Error('The passwords do not match.');
-        await request('setup', { method: 'POST', data: { password } });
+        await request('signup', { method: 'POST', data: { name, email, password } });
       }
       ({ token } = await request('login', { method: 'POST', data: { email, password } }));
       await refresh();
@@ -122,6 +123,7 @@ function signIn(message = '') {
       notice.hidden = false;
     } finally {
       submit.disabled = false;
+      if (toggle) toggle.disabled = false;
     }
   });
 }
@@ -136,22 +138,30 @@ function card(video) {
   const position = `${(video.cover % 3) * 50}% ${video.cover >= 3 ? 100 : 0}%`;
   return `<article class="card">
     <button class="cover" style="--position:${position}" data-play="${video.id}" aria-label="Watch ${escape(video.title)}">
+    ${video.thumbnail ? `<img class="cover-image" src="${escape(video.thumbnail)}" alt="">` : ''}
     <span class="play">${icon('play')}</span>${video.duration ? `<span class="duration">${durationText(video.duration)}</span>` : ''}</button>
-    <div class="card-body"><span class="category">${escape(video.category)}</span><h3>${escape(video.title)}</h3>
+    <div class="card-body"><h3>${escape(video.title)}</h3>
     <p>${escape(video.description)}</p>${meter(record(user().id, video.id))}</div></article>`;
 }
-function stats() {
+function stats(interactive = false) {
   const entries = state.videos.map(video => record(user().id, video.id));
-  return `<div class="stats">${[
-    ['grid', state.videos.length, 'Total videos'],
-    ['clock', entries.filter(entry => entry.ranges.length && !entry.complete).length, 'In progress'],
-    ['check', entries.filter(entry => entry.complete).length, 'Completed']
-  ].map(([glyph, value, label]) => `<div class="stat"><span class="stat-icon">${icon(glyph)}</span><div><strong>${value}</strong><small>${label}</small></div></div>`).join('')}</div>`;
+  const counts = [
+    ['grid', state.videos.length, 'Total videos', ''],
+    ['clock', entries.filter(entry => entry.ranges.length && !entry.complete).length, 'In progress', 'in-progress'],
+    ['check', entries.filter(entry => entry.complete).length, 'Completed', 'completed'],
+    ['shield', state.required?.length || 0, 'Required', 'required'],
+  ];
+  return `<div class="stats">${counts.map(([glyph, value, label, filter]) => {
+    const body = `<span class="stat-icon">${icon(glyph)}</span><span><strong>${value}</strong><small>${label}</small></span>`;
+    return interactive && filter
+      ? `<button class="stat" data-progress="${filter}" aria-pressed="${progressFilter === filter}" aria-controls="progress-results">${body}</button>`
+      : `<div class="stat">${body}</div>`;
+  }).join('')}</div>`;
 }
 function updateList() {
   const query = search.trim().toLowerCase();
   const visible = state.videos.filter(video =>
-    `${video.title} ${video.category} ${video.description}`.toLowerCase().includes(query));
+    `${video.title} ${video.description}`.toLowerCase().includes(query));
   document.querySelector('#results').innerHTML = visible.length
     ? `<div class="video-list">${visible.map(card).join('')}</div>`
     : `<p class="empty">${query ? 'No videos match your search.' : 'The video library is empty.'}</p>`;
@@ -180,10 +190,18 @@ function library() {
   updateList();
 }
 function progress() {
-  const started = state.videos.filter(video => record(user().id, video.id).ranges.length);
-  main.innerHTML = `<header class="page-head"><div><h1>My progress</h1><p>See what you’ve watched and pick up where you left off.</p></div></header>
-    ${stats()}${started.length ? `<div class="video-list">${started.map(card).join('')}</div>`
-      : '<div class="empty">You haven’t started a video yet. <a class="secondary" href="#library">Browse the library</a></div>'}`;
+  const labels = { 'in-progress': 'In progress', completed: 'Completed', required: 'Required' };
+  const videos = state.videos.filter(video => {
+    if (progressFilter === 'required') return state.required?.includes(video.id);
+    const entry = record(user().id, video.id);
+    if (progressFilter === 'completed') return entry.complete;
+    return progressFilter === 'in-progress' && entry.ranges.length && !entry.complete;
+  });
+  main.innerHTML = `<header class="page-head"><div><h1>My progress</h1></div></header>
+    ${stats(true)}<div id="progress-results">${progressFilter ? `<section aria-labelledby="progress-title">
+      <div class="section-head"><h2 id="progress-title">${labels[progressFilter]}</h2></div>
+      ${videos.length ? `<div class="video-list">${videos.map(card).join('')}</div>` : '<p class="empty">There are no videos in this list yet.</p>'}</section>`
+      : '<p class="muted">Select In progress, Completed, or Required to see those videos.</p>'}</div>`;
 }
 function table(columns, rows) {
   return `<div class="table-wrap"><table><thead><tr>${columns.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
@@ -191,8 +209,8 @@ function table(columns, rows) {
 function admin() {
   let content;
   if (adminTab === 'videos') {
-    content = state.videos.length ? table(['Title', 'Category', 'Actions'], state.videos.map(video =>
-      `<tr><td>${escape(video.title)}</td><td>${escape(video.category)}</td><td><div class="actions">
+    content = state.videos.length ? table(['Title', 'Actions'], state.videos.map(video =>
+      `<tr><td>${escape(video.title)}</td><td><div class="actions">
       <button class="secondary" data-delete="${video.id}">Delete</button></div></td></tr>`)) : '<p class="muted">The library is empty.</p>';
   } else if (adminTab === 'people') {
     content = table(['Name', 'Email', 'Role', 'Actions'], state.users.map(person =>
@@ -308,18 +326,71 @@ function makeRequired() {
     });
   }
 }
+function dataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('The selected file could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+async function videoThumbnail(file) {
+  if (!file?.size) return '';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    throw new Error('Choose a JPG, PNG, or WebP thumbnail up to 10 MB.');
+  }
+  let image;
+  try { image = await createImageBitmap(file); }
+  catch { throw new Error('The thumbnail could not be opened.'); }
+  try {
+    const scale = Math.min(1, 640 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } finally {
+    image.close();
+  }
+}
 function addVideo() {
+  let file;
   form('Add training video', `
     <label>Title<input name="title" maxlength="100" required></label>
-    <label>Direct video URL<input name="url" type="url" placeholder="https://example.com/training.mp4" required></label>
-    <p class="muted">Use a direct HTTPS link to a playable video file, such as MP4 or WebM.</p>
-    <label>Category<select name="category">${categories.map(category => `<option>${category}</option>`).join('')}</select></label>
-    <label>Description<textarea name="description" maxlength="300" rows="2" required></textarea></label>`,
-    'Add video', async data => {
-      await request('videos', { method: 'POST', data });
+    <label class="dropzone"><span id="drop-label">Drop a video or choose a file</span>
+      <input type="file" name="video" accept="video/mp4,video/webm" aria-label="Video file">
+      <small>MP4 or WebM, up to 32 MB</small></label>
+    <label>Or paste a YouTube link<input name="url" type="url" placeholder="https://youtu.be/…" maxlength="4000"></label>
+    <label>Thumbnail (optional)<input name="thumbnail" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <label>Description (optional)<textarea name="description" maxlength="300" rows="2"></textarea></label>`,
+    'Add video', async (data) => {
+      const url = data.url.trim();
+      if (Boolean(file) === Boolean(url)) throw new Error('Choose a video file or enter a YouTube link.');
+      if (url && !youtubeId(url)) throw new Error('Enter a valid YouTube video link.');
+      if (file && (!videoTypes.includes(file.type) || !file.size || file.size > videoLimit)) {
+        throw new Error('Choose an MP4 or WebM file up to 32 MB.');
+      }
+      const thumbnail = await videoThumbnail(data.thumbnail);
+      const upload = file && (browserLocal ? file : { type: file.type, bytes: (await dataUrl(file)).split(',')[1] });
+      await request('videos', { method: 'POST', data: { title: data.title, description: data.description, url, thumbnail, file: upload } });
       await refresh();
       notify('Video added.');
     });
+  const dropzone = dialogBody.querySelector('.dropzone');
+  const input = dropzone.querySelector('input');
+  const name = dropzone.querySelector('#drop-label');
+  const select = selected => {
+    file = selected;
+    name.textContent = selected?.name || 'Drop a video or choose a file';
+  };
+  input.addEventListener('change', () => select(input.files[0]));
+  dropzone.addEventListener('dragover', event => { event.preventDefault(); dropzone.classList.add('dragging'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragging'));
+  dropzone.addEventListener('drop', event => {
+    event.preventDefault();
+    dropzone.classList.remove('dragging');
+    select(event.dataTransfer.files[0]);
+  });
 }
 function deleteVideo(video) {
   open('Delete video?', `<p class="muted">Remove ${escape(video.title)} and its watch history and assignments from this workspace?</p>
@@ -372,10 +443,7 @@ function account() {
   };
 }
 function mergeRanges(ranges, played, duration) {
-  const combined = [...ranges];
-  for (let index = 0; index < played.length; index++) {
-    combined.push([played.start(index), Math.min(duration, played.end(index))]);
-  }
+  const combined = [...ranges, ...played.map(([start, end]) => [start, Math.min(duration, end)])];
   combined.sort((left, right) => left[0] - right[0]);
   const merged = [];
   for (const [start, end] of combined) {
@@ -390,35 +458,29 @@ function play(video) {
   const person = user().id;
   const previous = record(person, video.id);
   const lesson = Object.hasOwn(transcripts, video.id) ? transcripts[video.id] : null;
-  open(video.title, `<video controls playsinline preload="metadata" src="${escape(video.url)}" ${lesson ? `aria-describedby="transcript"` : ''}></video>
+  const source = video.url ? `src="${escape(video.url)}"` : '';
+  const view = video.youtube ? '<div class="youtube-player"><p class="muted">Loading YouTube video…</p></div>'
+    : `<video controls playsinline preload="metadata" ${source} ${lesson ? 'aria-describedby="transcript"' : ''}></video>`;
+  open(video.title, `${view}
     <p class="muted" style="margin-top:10px">${escape(video.description)}</p>
     <p class="error" id="video-error" role="alert" hidden></p><div id="watch-meter">${meter(previous)}</div>
     ${lesson ? `<details id="transcript"><summary>Lesson transcript</summary><ol>${lesson.map(line => `<li>${escape(line)}</li>`).join('')}</ol></details>` : ''}`, true);
-  const player = dialogBody.querySelector('video');
   const watchMeter = dialogBody.querySelector('#watch-meter');
   const error = dialogBody.querySelector('#video-error');
-  player.addEventListener('error', () => {
-    error.textContent = 'This video could not be played. Check that the link opens a supported video file.';
+  const showError = message => {
+    error.textContent = message;
     error.hidden = false;
-  });
-  player.addEventListener('loadedmetadata', () => {
-    if (!Number.isFinite(player.duration) || !player.duration) {
-      error.textContent = 'Progress tracking requires a video with a fixed duration.';
-      error.hidden = false;
-    } else if (!previous.complete && previous.ranges.length && previous.resume < player.duration - 0.25) {
-      const firstGap = previous.ranges[0][0] > 0.01 ? 0 : previous.ranges[0][1];
-      player.currentTime = Math.max(0, Math.min(previous.resume, firstGap) - 0.2);
-    }
-  });
+  };
+  const firstGap = previous.ranges[0]?.[0] <= 0.01 ? previous.ranges[0][1] : 0;
+  const resumeAt = previous.complete ? 0 : Math.max(0, Math.min(previous.resume, firstGap) - 0.2);
   let lastSaved = 0;
-  const persist = (force = false) => {
-    const duration = player.duration;
-    if (!state || !token || !Number.isFinite(duration) || duration <= 0) return;
+  const persist = (duration, resume, played, force = false) => {
+    if (state?.active !== person || !token || !Number.isFinite(duration) || duration <= 0) return;
     const before = record(person, video.id);
-    const ranges = mergeRanges(before.ranges, player.played, duration);
+    const ranges = mergeRanges(before.ranges, played, duration);
     if (!ranges.length) return;
     const complete = before.complete || (ranges.length === 1 && ranges[0][0] <= 0.01 && ranges[0][1] >= duration - 0.01);
-    const entry = { ranges, duration, complete, resume: player.currentTime };
+    const entry = { ranges, duration, complete, resume };
     (state.progress[person] ||= {})[video.id] = entry;
     video.duration = duration;
     watchMeter.innerHTML = meter(entry);
@@ -434,15 +496,53 @@ function play(video) {
         });
     }
   };
-  player.addEventListener('timeupdate', () => persist());
-  player.addEventListener('pause', () => persist(true));
-  player.addEventListener('ended', () => persist(true));
-  flushPlayback = () => { player.pause(); persist(true); };
+  if (video.youtube) {
+    flushPlayback = playYouTube(dialogBody.querySelector('.youtube-player'), video, resumeAt, persist, showError);
+    return;
+  }
+  const player = dialogBody.querySelector('video');
+  player.addEventListener('error', () => showError('This video could not be played. Check that the file is supported.'));
+  player.addEventListener('loadedmetadata', () => {
+    if (!Number.isFinite(player.duration) || !player.duration) {
+      showError('Progress tracking requires a video with a fixed duration.');
+    } else if (resumeAt < player.duration - 0.25) {
+      player.currentTime = resumeAt;
+    }
+  });
+  const savePlayer = (force = false) => {
+    const { played } = player;
+    const ranges = Array.from({ length: played.length }, (_, index) => [played.start(index), played.end(index)]);
+    persist(player.duration, player.currentTime, ranges, force);
+  };
+  player.addEventListener('timeupdate', () => savePlayer());
+  player.addEventListener('pause', () => savePlayer(true));
+  player.addEventListener('ended', () => savePlayer(true));
+  let objectUrl;
+  let closed = false;
+  if (video.uploaded) {
+    request(`media/${video.id}`).then(file => {
+      if (closed) return;
+      objectUrl = URL.createObjectURL(file);
+      player.src = objectUrl;
+    }).catch(error => { if (!closed) showError(error.message); });
+  }
+  flushPlayback = () => {
+    player.pause();
+    savePlayer(true);
+    closed = true;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  };
 }
 main.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   const data = button.dataset;
+  if (data.progress) {
+    progressFilter = progressFilter === data.progress ? '' : data.progress;
+    progress();
+    main.querySelector(`[data-progress="${data.progress}"]`).focus();
+    return;
+  }
   if (data.play) return play(state.videos.find(video => video.id === data.play));
   if (!state || user().role !== 'admin') return;
   if ('assign' in data) makeRequired();
@@ -466,8 +566,9 @@ dialog.addEventListener('close', () => {
   flushPlayback = null;
   render();
 });
-window.addEventListener('pagehide', () => flushPlayback?.());
+window.addEventListener('pagehide', event => { if (!event.persisted) flushPlayback?.(); });
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#progress') progressFilter = '';
   if (dialog.open) dialog.close();
   else render();
   if (location.hash === '#admin' && state && user().role === 'admin') {
@@ -488,6 +589,7 @@ async function refreshRequired() {
     state.required = updated.required;
     state.videos = updated.videos;
     container.innerHTML = requiredVideos();
+    main.querySelector('.stats').outerHTML = stats();
     updateList();
   } catch {
     // The current library remains usable if a background refresh fails.

@@ -195,7 +195,7 @@ main {
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin: 0 0 42px;
 }
@@ -350,13 +350,6 @@ main {
 }
 .card-body {
   padding: 14px 15px 15px;
-}
-.category {
-  color: var(--accent);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .card h3 {
   font-size: 18px;
@@ -669,4 +662,60 @@ button:disabled {
 .assignment-all {
   margin-bottom: 8px;
   border-bottom: 1px solid var(--line);
+}
+
+button.stat {
+  color: var(--text);
+  text-align: left;
+}
+button.stat:hover,
+button.stat[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #211c34;
+}
+.stat:nth-child(4) .stat-icon {
+  background: #382a20;
+  color: #ffd2a0;
+}
+.cover-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover .play {
+  position: relative;
+}
+.auth-toggle {
+  width: 100%;
+  margin-top: 12px;
+}
+.form .dropzone {
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+}
+.form .dropzone.dragging {
+  border-color: var(--accent);
+  background: #211c34;
+}
+.dropzone small {
+  color: var(--muted);
+}
+.youtube-player {
+  display: grid;
+  place-content: center;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #090a11;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.youtube-player iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
