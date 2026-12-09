@@ -166,9 +166,14 @@ function workspace(person) {
     db.prepare('SELECT * FROM progress WHERE user_id = ?').all(person.id);
   const progress = {};
   for (const { user_id, video_id, entry } of rows) (progress[user_id] ||= {})[video_id] = JSON.parse(entry);
-  const required = db.prepare('SELECT video_id FROM assignments WHERE user_id = ?').all(person.id)
-    .map(row => row.video_id);
-  return { users, videos, progress, required, active: person.id };
+  const assignedRows = admin ? db.prepare('SELECT user_id, video_id FROM assignments').all() :
+    db.prepare('SELECT user_id, video_id FROM assignments WHERE user_id = ?').all(person.id);
+  const assignments = {};
+  for (const { user_id, video_id } of assignedRows) (assignments[user_id] ||= []).push(video_id);
+  return {
+    users, videos, progress, required: assignments[person.id] || [], active: person.id,
+    ...(admin ? { assignments } : {}),
+  };
 }
 function text(input, max) {
   if (typeof input !== 'string' || !input.trim() || input.length > max) fail(400, 'Check the required fields.');

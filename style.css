@@ -636,6 +636,7 @@ main:has(.progress-prompt) {
 .progress-prompt {
   position: sticky;
   top: calc(50dvh - 0.75em);
+  font-size: 19px;
   line-height: 1.5;
   text-align: center;
 }
@@ -731,4 +732,14 @@ button.stat[aria-pressed="true"] {
   width: 100%;
   height: 100%;
   border: 0;
+}
+
+.required-count {
+  font-weight: 700;
+}
+.required-count.complete {
+  color: var(--green);
+}
+.required-count.outstanding {
+  color: #ffb0ba;
 }

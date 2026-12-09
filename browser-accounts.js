@@ -112,6 +112,7 @@ async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
       videos: workspace.videos,
       progress: admin ? workspace.progress : { [person.id]: workspace.progress[person.id] || {} },
       required: workspace.assignments?.[person.id] || [],
+      ...(admin ? { assignments: workspace.assignments || {} } : {}),
       active: person.id,
     };
   }

@@ -218,9 +218,13 @@ function admin() {
       `<tr><td>${escape(person.name)}</td><td>${escape(person.email)}</td><td><span class="badge">${person.role === 'admin' ? 'Administrator' : 'Learner'}</span></td>
       <td><button class="secondary" data-edit="${person.id}">Edit account</button></td></tr>`));
   } else {
-    content = table(['Name', 'Completed', 'In progress', 'Actions'], state.users.map(person => {
+    content = table(['Name', 'Required', 'Completed', 'In progress', 'Actions'], state.users.map(person => {
       const entries = state.videos.map(video => record(person.id, video.id));
-      return `<tr><td>${escape(person.name)}</td><td>${entries.filter(entry => entry.complete).length} / ${entries.length}</td>
+      const required = state.assignments?.[person.id] || [];
+      const completedRequired = required.filter(id => record(person.id, id).complete).length;
+      const requiredStatus = completedRequired === required.length ? 'complete' : 'outstanding';
+      return `<tr><td>${escape(person.name)}</td><td class="required-count ${requiredStatus}">${completedRequired} / ${required.length}</td>
+        <td>${entries.filter(entry => entry.complete).length} / ${entries.length}</td>
         <td>${entries.filter(entry => entry.ranges.length && !entry.complete).length}</td><td><button class="secondary" data-report="${person.id}">View details</button></td></tr>`;
     }));
   }
