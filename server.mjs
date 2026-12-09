@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
-import { samples } from './samples.mjs';
+import { samples } from './samples.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dbPath = resolve(process.env.UPTRACK_DB || '.uptrack/data.sqlite');
@@ -225,11 +225,15 @@ const assetTypes = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.webp': 'image/webp', '.ttf': 'font/ttf', '.mp4': 'video/mp4',
 };
-const assets = new Set(['index.html', 'app.js', 'config.js', 'style.css', 'transcripts.js', 'covers.webp',
+const assets = new Set(['index.html', 'app.js', 'config.js', 'style.css', 'transcripts.js', 'covers.webp', 'browser-accounts.js', 'samples.js',
   'fonts/dm-sans.ttf', 'fonts/space-grotesk.ttf', ...samples.map(([id]) => `videos/${id}.mp4`)]);
 function serveAsset(req, res, pathname) {
   const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
   if (!['GET', 'HEAD'].includes(req.method) || !assets.has(asset)) fail(404, 'Page not found.');
+  if (asset === 'config.js') {
+    res.writeHead(200, { 'Content-Type': assetTypes['.js'], 'Cache-Control': 'no-store' });
+    return res.end(req.method === 'HEAD' ? undefined : "export const apiOrigin = ''; export const browserLocal = false;");
+  }
   const file = resolve(root, asset);
   const size = statSync(file).size;
   const headers = { 'Content-Type': assetTypes[extname(file)], 'Accept-Ranges': 'bytes' };

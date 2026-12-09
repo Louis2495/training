@@ -1,4 +1,5 @@
-import { apiOrigin } from './config.js';
+import { apiOrigin, browserLocal } from './config.js';
+import { browserRequest, needsBrowserSetup } from './browser-accounts.js';
 import { transcripts } from './transcripts.js';
 
 const paths = {
@@ -18,7 +19,7 @@ const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[char]);
 const categories = ['Security', 'Onboarding', 'Compliance', 'Workplace'];
-const sessionKey = 'uptrack-session';
+const sessionKey = browserLocal ? 'uptrack-browser-session' : 'uptrack-session';
 let token = sessionStorage.getItem(sessionKey);
 let state = null;
 const main = document.querySelector('#main');
@@ -41,8 +42,17 @@ function notify(message) {
   timer = setTimeout(() => { toast.hidden = true; }, 4200);
 }
 async function request(path, { method = 'GET', data, keepalive } = {}) {
-  const headers = {};
   const requestToken = token;
+  if (browserLocal) {
+    try {
+      return await browserRequest(path, { method, data, token: requestToken });
+    } catch (error) {
+      if (error.status === 401 && requestToken && requestToken === token) clearSession();
+      if (!error.status) throw new Error('Uptrack could not access this browser’s saved workspace.');
+      throw error;
+    }
+  }
+  const headers = {};
   if (requestToken) headers.Authorization = `Bearer ${requestToken}`;
   if (data) headers['Content-Type'] = 'application/json';
   let response;
@@ -71,24 +81,37 @@ async function refresh() {
   state = await request('workspace');
 }
 function signIn(message = '') {
-  const configured = apiOrigin || !location.hostname.endsWith('.github.io');
-  main.innerHTML = `<section class="panel signin"><h1>Sign in to Uptrack</h1>
-    ${configured ? `<p class="muted">Enter your work email and password to access training.</p>
-      <form class="form">
-        <label>Work email<input type="email" name="email" autocomplete="username" required maxlength="160"></label>
-        <label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
-        <p class="error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
-        <button class="primary" type="submit">Sign in</button>
-      </form>` : '<p class="muted">This site needs an Uptrack account server. Contact your workspace administrator.</p>'}
+  let firstRun;
+  try {
+    firstRun = browserLocal && needsBrowserSetup();
+  } catch {
+    main.innerHTML = '<section class="panel signin"><h1>Sign in to Uptrack</h1><p role="alert">Allow this site to save data in your browser, then reload.</p></section>';
+    return;
+  }
+  const adminEmail = 'louisanderson477@gmail.com';
+  main.innerHTML = `<section class="panel signin"><h1>${firstRun ? 'Set up your admin account' : 'Sign in to Uptrack'}</h1>
+    <p class="muted">${firstRun ? 'Choose a password of at least 12 characters.' : 'Enter your work email and password to access training.'}</p>
+    ${browserLocal ? '<p class="demo-note">Test workspace. Accounts and progress stay in this browser. Use a test password.</p>' : ''}
+    <form class="form">
+      <label>${firstRun ? 'Admin email' : 'Work email'}<input type="email" name="email" autocomplete="username" required maxlength="160" ${firstRun ? `value="${adminEmail}" readonly` : ''}></label>
+      <label>Password<input type="password" name="password" autocomplete="${firstRun ? 'new-password' : 'current-password'}" required maxlength="128" ${firstRun ? 'minlength="12"' : ''}></label>
+      ${firstRun ? '<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required maxlength="128"></label>' : ''}
+      <p class="error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
+      <button class="primary" type="submit">${firstRun ? 'Create admin & sign in' : 'Sign in'}</button>
+    </form>
     </section>`;
   const signInForm = main.querySelector('form');
-  signInForm?.addEventListener('submit', async event => {
+  signInForm.addEventListener('submit', async event => {
     event.preventDefault();
     const submit = signInForm.querySelector('button');
     submit.disabled = true;
     try {
-      const data = Object.fromEntries(new FormData(signInForm));
-      ({ token } = await request('login', { method: 'POST', data }));
+      const { email, password, confirm } = Object.fromEntries(new FormData(signInForm));
+      if (firstRun) {
+        if (password !== confirm) throw new Error('The passwords do not match.');
+        await request('setup', { method: 'POST', data: { password } });
+      }
+      ({ token } = await request('login', { method: 'POST', data: { email, password } }));
       await refresh();
       sessionStorage.setItem(sessionKey, token);
       render();
@@ -404,6 +427,7 @@ window.addEventListener('hashchange', () => {
 });
 document.querySelector('#profile').addEventListener('click', account);
 document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
+if (browserLocal) document.querySelector('footer span:last-child').textContent = 'Test workspace · Saved in this browser';
 if (token) {
   main.innerHTML = '<p class="muted" role="status">Loading your workspace…</p>';
   refresh().then(render).catch(error => {

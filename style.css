@@ -637,3 +637,8 @@ button:disabled {
   cursor: wait;
   opacity: 0.65;
 }
+.demo-note {
+  margin-top: 12px;
+  color: var(--accent);
+  font-size: 13px;
+}
