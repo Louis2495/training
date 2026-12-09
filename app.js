@@ -202,7 +202,7 @@ function progress() {
     ${stats(true)}<div id="progress-results">${progressFilter ? `<section aria-labelledby="progress-title">
       <div class="section-head"><h2 id="progress-title">${labels[progressFilter]}</h2></div>
       ${videos.length ? `<div class="video-list">${videos.map(card).join('')}</div>` : '<p class="empty">There are no videos in this list yet.</p>'}</section>`
-      : '<p class="muted">Select a box to see its videos.</p>'}</div>`;
+      : '<p class="muted progress-prompt">Select a category</p>'}</div>`;
 }
 function table(columns, rows) {
   return `<div class="table-wrap"><table><thead><tr>${columns.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;

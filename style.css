@@ -624,7 +624,20 @@ button:disabled {
 }
 
 .library-section + .library-section {
-  margin-top: 44px;
+  margin-top: clamp(64px, 8vw, 104px);
+}
+main:has(.progress-prompt) {
+  display: flex;
+  flex-direction: column;
+}
+#progress-results:has(.progress-prompt) {
+  flex: 1;
+}
+.progress-prompt {
+  position: sticky;
+  top: calc(50dvh - 0.75em);
+  line-height: 1.5;
+  text-align: center;
 }
 .assignment-group {
   min-width: 0;
