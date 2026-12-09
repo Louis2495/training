@@ -610,6 +610,9 @@ video {
 .signin form {
   margin-top: 18px;
 }
+.signin form:first-child {
+  margin-top: 0;
+}
 .account-actions {
   margin-top: 15px;
 }

@@ -85,10 +85,11 @@ async function refresh() {
   state = await request('workspace');
 }
 function signIn(message = '', creating = false) {
-  main.innerHTML = `<section class="panel signin"><h1>${creating ? 'Create an account' : 'Sign in to Uptrack'}</h1>
-    <p class="muted">${creating ? 'Choose a password of at least 12 characters.' : 'Enter your email and password to access training.'}</p>
-    ${browserLocal ? '<p class="demo-note">Test workspace. Accounts and progress stay in this browser. Use a test password.</p>' : ''}
-    <form class="form">
+  main.innerHTML = `<section class="panel signin">
+    ${creating ? `<h1>Create an account</h1>
+      <p class="muted">Choose a password of at least 12 characters.</p>
+      ${browserLocal ? '<p class="demo-note">Test workspace. Accounts and progress stay in this browser. Use a test password.</p>' : ''}` : ''}
+    <form class="form" aria-label="${creating ? 'Create an account' : 'Sign in'}">
       ${creating ? '<label>Full name<input name="name" autocomplete="name" maxlength="80" required></label>' : ''}
       <label>Email<input type="email" name="email" autocomplete="username" required maxlength="160"></label>
       <label>Password<input type="password" name="password" autocomplete="${creating ? 'new-password' : 'current-password'}" required maxlength="128" ${creating ? 'minlength="12"' : ''}></label>
