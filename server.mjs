@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { samples } from './samples.js';
+import { assignmentSelection } from './assignments.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dbPath = resolve(process.env.UPTRACK_DB || '.uptrack/data.sqlite');
@@ -33,6 +34,11 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS videos (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
     url TEXT NOT NULL, cover INTEGER NOT NULL, duration REAL NOT NULL, created INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS assignments (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, video_id)
   );
   CREATE TABLE IF NOT EXISTS progress (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -152,7 +158,9 @@ function workspace(person) {
     db.prepare('SELECT * FROM progress WHERE user_id = ?').all(person.id);
   const progress = {};
   for (const { user_id, video_id, entry } of rows) (progress[user_id] ||= {})[video_id] = JSON.parse(entry);
-  return { users, videos, progress, active: person.id };
+  const required = db.prepare('SELECT video_id FROM assignments WHERE user_id = ?').all(person.id)
+    .map(row => row.video_id);
+  return { users, videos, progress, required, active: person.id };
 }
 function text(input, max) {
   if (typeof input !== 'string' || !input.trim() || input.length > max) fail(400, 'Check the required fields.');
@@ -225,7 +233,7 @@ const assetTypes = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.webp': 'image/webp', '.ttf': 'font/ttf', '.mp4': 'video/mp4',
 };
-const assets = new Set(['index.html', 'app.js', 'config.js', 'style.css', 'transcripts.js', 'covers.webp', 'browser-accounts.js', 'samples.js',
+const assets = new Set(['index.html', 'app.js', 'config.js', 'style.css', 'transcripts.js', 'covers.webp', 'browser-accounts.js', 'samples.js', 'assignments.js',
   'fonts/dm-sans.ttf', 'fonts/space-grotesk.ttf', ...samples.map(([id]) => `videos/${id}.mp4`)]);
 function serveAsset(req, res, pathname) {
   const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
@@ -270,7 +278,7 @@ async function api(req, res, path) {
     if (!updated.changes) fail(409, 'Your account changed. Please retry.');
     db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').run(person.id, hash);
   } else {
-    const target = path.match(/^\/api\/(users|videos|progress)(?:\/([a-z0-9-]+))?$/);
+    const target = path.match(/^\/api\/(users|videos|progress|assignments)(?:\/([a-z0-9-]+))?$/);
     if (!target) fail(404, 'Operation not found.');
     const [, resource, id] = target;
     if (resource === 'progress' && id && method === 'PUT') {
@@ -280,6 +288,23 @@ async function api(req, res, path) {
       requireAdmin(req);
       if (resource === 'users' && ((method === 'POST' && !id) || (method === 'PUT' && id))) {
         await saveUser(await body(req), id, () => requireAdmin(req));
+      } else if (resource === 'assignments' && method === 'POST' && !id) {
+        const input = await body(req);
+        requireAdmin(req);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const people = db.prepare('SELECT id FROM users').all().map(row => row.id);
+          const videos = db.prepare('SELECT id FROM videos').all().map(row => row.id);
+          const { recipients, selected } = assignmentSelection(input, people, videos);
+          const insert = db.prepare('INSERT OR IGNORE INTO assignments VALUES (?, ?)');
+          for (const userId of recipients) {
+            for (const videoId of selected) insert.run(userId, videoId);
+          }
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
       } else if (resource === 'videos' && method === 'POST' && !id) {
         const input = await body(req);
         requireAdmin(req);

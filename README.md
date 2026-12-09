@@ -8,6 +8,8 @@ With the default `config.js`, open the site in your browser and create a test pa
 
 This mode checks passwords against salted hashes stored in the current browser. Accounts, catalog edits, and progress are tied to the current browser profile and site address. Other devices or browser profiles start a separate workspace. Anyone who can edit that browser’s stored data can bypass local controls. Use sample data and test passwords, and keep company records in the hosted-server version. Clearing site data removes the test workspace, including its passwords and progress.
 
+Use **Admin → Make required** to assign one or more videos to specific people or everyone in the workspace. Assigned videos appear under **Required** in each recipient’s library. Existing watch progress carries over.
+
 ## Run the account server locally
 
 Use Node.js 24 or later. There are no packages to install. On first startup, provide an administrator password of at least 12 characters through `UPTRACK_ADMIN_PASSWORD`. In Bash, enter it without displaying it:

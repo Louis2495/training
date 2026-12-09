@@ -1,16 +1,17 @@
 import { samples } from './samples.js';
+import { assignmentSelection } from './assignments.js';
 
-const key = 'uptrack-browser-workspace';
+export const browserWorkspaceKey = 'uptrack-browser-workspace';
 const adminEmail = 'louisanderson477@gmail.com';
 const categories = ['Security', 'Onboarding', 'Compliance', 'Workplace'];
 const toHex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 
 function read() {
-  const value = localStorage.getItem(key);
+  const value = localStorage.getItem(browserWorkspaceKey);
   return value ? JSON.parse(value) : null;
 }
 function write(workspace) {
-  localStorage.setItem(key, JSON.stringify(workspace));
+  localStorage.setItem(browserWorkspaceKey, JSON.stringify(workspace));
 }
 function fail(message, status = 400) {
   throw Object.assign(new Error(message), { status });
@@ -55,7 +56,7 @@ export function needsBrowserSetup() {
 
 export function browserRequest(path, options) {
   const run = () => handleRequest(path, options);
-  return navigator.locks ? navigator.locks.request(key, run) : run();
+  return navigator.locks ? navigator.locks.request(browserWorkspaceKey, run) : run();
 }
 
 async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
@@ -100,6 +101,7 @@ async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
       users: (admin ? workspace.users : [person]).map(publicUser),
       videos: workspace.videos,
       progress: admin ? workspace.progress : { [person.id]: workspace.progress[person.id] || {} },
+      required: workspace.assignments?.[person.id] || [],
       active: person.id,
     };
   }
@@ -140,6 +142,16 @@ async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
     return persist(workspace);
   }
   canAdmin(person);
+  if (path === 'assignments' && method === 'POST') {
+    const { recipients, selected } = assignmentSelection(
+      data, workspace.users.map(user => user.id), workspace.videos.map(video => video.id),
+    );
+    const assignments = workspace.assignments ||= {};
+    for (const id of recipients) {
+      assignments[id] = [...new Set([...(assignments[id] || []), ...selected])];
+    }
+    return persist(workspace);
+  }
   if (resource === 'users' && (method === 'POST' || method === 'PUT')) {
     const name = data.name.trim();
     const email = data.email.trim().toLowerCase();
@@ -178,6 +190,9 @@ async function handleRequest(path, { method = 'GET', data = {}, token } = {}) {
   if (resource === 'videos' && id && method === 'DELETE') {
     workspace.videos = workspace.videos.filter(video => video.id !== id);
     for (const entries of Object.values(workspace.progress)) delete entries[id];
+    for (const [personId, videos] of Object.entries(workspace.assignments || {})) {
+      workspace.assignments[personId] = videos.filter(videoId => videoId !== id);
+    }
     return persist(workspace);
   }
   fail('Operation not found.', 404);

@@ -1,5 +1,5 @@
 import { apiOrigin, browserLocal } from './config.js';
-import { browserRequest, needsBrowserSetup } from './browser-accounts.js';
+import { browserRequest, browserWorkspaceKey, needsBrowserSetup } from './browser-accounts.js';
 import { transcripts } from './transcripts.js';
 
 const paths = {
@@ -156,9 +156,21 @@ function updateList() {
     ? `<div class="video-list">${visible.map(card).join('')}</div>`
     : `<p class="empty">${query ? 'No videos match your search.' : 'The video library is empty.'}</p>`;
 }
+function requiredVideos() {
+  const required = new Set(state.required);
+  const videos = state.videos.filter(video => required.has(video.id));
+  return videos.length
+    ? `<div class="video-list">${videos.map(card).join('')}</div>`
+    : '<p class="empty">No required videos assigned yet.</p>';
+}
 function library() {
-  main.innerHTML = `${stats()}<section>
-    <div class="section-head"><h1>Video library</h1>
+  main.innerHTML = `${stats()}
+    <section class="library-section" aria-labelledby="required-title">
+      <div class="section-head"><h2 id="required-title">Required</h2></div>
+      <div id="required-videos">${requiredVideos()}</div>
+    </section>
+    <section class="library-section" aria-labelledby="library-title">
+    <div class="section-head"><h1 id="library-title">Video library</h1>
     <label class="search">${icon('search')}<input type="search" aria-label="Search videos" placeholder="Search videos…" value="${escape(search)}"></label></div>
     <div id="results"></div></section>`;
   main.querySelector('input[type=search]').addEventListener('input', event => {
@@ -193,11 +205,13 @@ function admin() {
         <td>${entries.filter(entry => entry.ranges.length && !entry.complete).length}</td><td><button class="secondary" data-report="${person.id}">View details</button></td></tr>`;
     }));
   }
-  main.innerHTML = `<header class="page-head"><div><h1>Admin workspace</h1><p>Manage the library, employee accounts, and training progress.</p></div></header>
+  main.innerHTML = `<header class="page-head"><div><h1>Admin workspace</h1><p>Assign required videos, manage accounts, and review training progress.</p></div></header>
     <div class="toolbar"><div class="filters" aria-label="Admin section">${[['progress', 'Team progress'], ['videos', 'Manage videos'], ['people', 'People']].map(([tab, label]) =>
     `<button class="chip" data-tab="${tab}" aria-pressed="${adminTab === tab}">${label}</button>`).join('')}</div>
+    <div class="actions">
+    <button class="secondary" data-assign ${state.videos.length ? '' : 'disabled'}>Make required</button>
     ${adminTab === 'videos' ? `<button class="primary" data-add="video">${icon('plus')} Add video</button>` : ''}
-    ${adminTab === 'people' ? `<button class="primary" data-add="person">${icon('plus')} Add account</button>` : ''}</div>
+    ${adminTab === 'people' ? `<button class="primary" data-add="person">${icon('plus')} Add account</button>` : ''}</div></div>
     <div class="panel">${content}</div>`;
 }
 function render() {
@@ -234,7 +248,8 @@ function form(title, fields, submitLabel, submit) {
     const button = element.querySelector('[type=submit]');
     button.disabled = true;
     try {
-      await submit(Object.fromEntries(new FormData(element)));
+      const data = new FormData(element);
+      await submit(Object.fromEntries(data), data);
       if (dialogBody.contains(element)) dialog.close();
     } catch (error) {
       const message = element.querySelector('.error');
@@ -259,6 +274,40 @@ function editPerson(person) {
       notify('Account saved.');
     });
 }
+function makeRequired() {
+  form('Make required', `
+    <fieldset class="assignment-group"><legend>People</legend>
+      <label class="assignment-all"><input type="checkbox" name="all"> Select all people</label>
+      <div class="assignment-options">${state.users.map(person => `
+        <label><input type="checkbox" name="people" value="${person.id}">
+          <span>${escape(person.name)} <small>${escape(person.email)}</small></span></label>`).join('')}
+      </div>
+    </fieldset>
+    <fieldset class="assignment-group"><legend>Videos</legend>
+      <div class="assignment-options">${state.videos.map(video => `
+        <label><input type="checkbox" name="videos" value="${video.id}"> ${escape(video.title)}</label>`).join('')}
+      </div>
+    </fieldset>`, 'Send', async (_fields, data) => {
+      const people = data.getAll('people');
+      const videos = data.getAll('videos');
+      if (!people.length || !videos.length) throw new Error('Select at least one person and one video.');
+      await request('assignments', { method: 'POST', data: { all: data.has('all'), people, videos } });
+      await refresh();
+      notify('Required videos assigned.');
+    });
+  const selectAll = dialogBody.querySelector('[name=all]');
+  const people = [...dialogBody.querySelectorAll('[name=people]')];
+  selectAll.addEventListener('change', () => {
+    for (const checkbox of people) checkbox.checked = selectAll.checked;
+  });
+  for (const checkbox of people) {
+    checkbox.addEventListener('change', () => {
+      const count = people.filter(input => input.checked).length;
+      selectAll.checked = count === people.length;
+      selectAll.indeterminate = count > 0 && count < people.length;
+    });
+  }
+}
 function addVideo() {
   form('Add training video', `
     <label>Title<input name="title" maxlength="100" required></label>
@@ -273,7 +322,7 @@ function addVideo() {
     });
 }
 function deleteVideo(video) {
-  open('Delete video?', `<p class="muted">Remove ${escape(video.title)} and its watch history from this workspace?</p>
+  open('Delete video?', `<p class="muted">Remove ${escape(video.title)} and its watch history and assignments from this workspace?</p>
     <div class="actions" style="margin-top:15px"><button class="secondary danger" id="confirm-delete">Delete video</button><button class="secondary" data-close>Cancel</button></div>`);
   dialogBody.querySelector('#confirm-delete').onclick = async event => {
     const button = event.currentTarget;
@@ -396,6 +445,7 @@ main.addEventListener('click', event => {
   const data = button.dataset;
   if (data.play) return play(state.videos.find(video => video.id === data.play));
   if (!state || user().role !== 'admin') return;
+  if ('assign' in data) makeRequired();
   if (data.tab) { adminTab = data.tab; render(); }
   if (data.add === 'video') addVideo();
   if (data.add === 'person') editPerson();
@@ -427,7 +477,26 @@ window.addEventListener('hashchange', () => {
 });
 document.querySelector('#profile').addEventListener('click', account);
 document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
-if (browserLocal) document.querySelector('footer span:last-child').textContent = 'Test workspace · Saved in this browser';
+async function refreshRequired() {
+  const recipient = state?.active;
+  if (!recipient || dialog.open || !document.querySelector('#required-videos')) return;
+  try {
+    const updated = await request('workspace');
+    const container = document.querySelector('#required-videos');
+    if (state?.active !== recipient || dialog.open || !container) return;
+    if (JSON.stringify(state.required) === JSON.stringify(updated.required)) return;
+    state.required = updated.required;
+    state.videos = updated.videos;
+    container.innerHTML = requiredVideos();
+    updateList();
+  } catch {
+    // The current library remains usable if a background refresh fails.
+  }
+}
+window.addEventListener('focus', refreshRequired);
+window.addEventListener('storage', event => {
+  if (browserLocal && event.key === browserWorkspaceKey) refreshRequired();
+});
 if (token) {
   main.innerHTML = '<p class="muted" role="status">Loading your workspace…</p>';
   refresh().then(render).catch(error => {
