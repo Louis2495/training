@@ -1,12 +1,12 @@
 # Uptrack
 
-Uptrack is a training video tracker with email and password sign-in, a searchable list, and shared team progress. The library comes with six sample lessons. Learners can resume a video, and seeking past a section leaves it incomplete until the section plays.
+Uptrack is a training video tracker with a searchable list, progress tracking, and required assignments. The library comes with six sample lessons. Learners can resume a video, and seeking past a section leaves it incomplete until the section plays.
 
 ## Try the GitHub Pages version
 
 With the default `config.js`, open the site and choose **Create an account**. Use **louisanderson477@gmail.com** to start the browser’s administrator account. Other sign-ups receive learner access. You can also add sample accounts under **Admin → People**.
 
-This mode checks passwords against salted hashes stored in the current browser. Accounts, catalog edits, and progress are tied to the current browser profile and site address. Other devices or browser profiles start a separate workspace. Anyone who can edit that browser’s stored data can bypass local controls. Use sample data and test passwords, and keep company records in the hosted-server version. Clearing site data removes the test workspace, including its passwords and progress.
+Sign in by entering the email for an account in this browser. Profiles, catalog edits, and progress are tied to the current browser profile and site address. Anyone who can use that browser can access its test accounts. Use sample data in this mode.
 
 Use **Admin → Make required** to assign one or more videos to specific people or everyone in the workspace. Assigned videos appear under **Required** in each recipient’s library. Existing watch progress carries over. On **My progress**, select a count to view the corresponding list.
 
@@ -34,4 +34,4 @@ The Node server can also serve the frontend and API under one HTTPS origin. Leav
 
 Only the demo media is bundled in the repository. Browser-mode uploads stay in that browser. Server-mode uploads are stored in its database. YouTube controls playback for linked videos. An unlisted YouTube link is viewable by anyone who has it. Completion records playback coverage as reported by the browser and does not establish attention or prevent deliberate falsification by an authenticated user.
 
-The original profile-switching demo and the browser-local password mode use separate storage. The browser-local password workspace and the account server also use separate data.
+The original profile-switching demo and the current browser-local demo use separate storage. The browser-local workspace and the account server also use separate data.

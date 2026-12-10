@@ -86,14 +86,11 @@ async function refresh() {
 }
 function signIn(message = '', creating = false) {
   main.innerHTML = `<section class="panel signin">
-    ${creating ? `<h1>Create an account</h1>
-      <p class="muted">Choose a password of at least 12 characters.</p>
-      ${browserLocal ? '<p class="demo-note">Test workspace. Accounts and progress stay in this browser. Use a test password.</p>' : ''}` : ''}
+    ${creating ? '<h1>Create an account</h1><p class="demo-note">Accounts and progress stay in this browser.</p>' : ''}
     <form class="form" aria-label="${creating ? 'Create an account' : 'Sign in'}">
       ${creating ? '<label>Full name<input name="name" autocomplete="name" maxlength="80" required></label>' : ''}
       <label>Email<input type="email" name="email" autocomplete="username" required maxlength="160"></label>
-      <label>Password<input type="password" name="password" autocomplete="${creating ? 'new-password' : 'current-password'}" required maxlength="128" ${creating ? 'minlength="12"' : ''}></label>
-      ${creating ? '<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required maxlength="128"></label>' : ''}
+      ${browserLocal ? '' : '<label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>'}
       <p class="error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
       <button class="primary" type="submit">${creating ? 'Create account' : 'Sign in'}</button>
     </form>
@@ -108,10 +105,9 @@ function signIn(message = '', creating = false) {
     submit.disabled = true;
     if (toggle) toggle.disabled = true;
     try {
-      const { name, email, password, confirm } = Object.fromEntries(new FormData(signInForm));
+      const { name, email, password } = Object.fromEntries(new FormData(signInForm));
       if (creating) {
-        if (password !== confirm) throw new Error('The passwords do not match.');
-        await request('signup', { method: 'POST', data: { name, email, password } });
+        await request('signup', { method: 'POST', data: { name, email } });
       }
       ({ token } = await request('login', { method: 'POST', data: { email, password } }));
       await refresh();
@@ -218,7 +214,7 @@ function admin() {
     content = table(['Name', 'Email', 'Role', 'Actions'], state.users.map(person =>
       `<tr><td>${escape(person.name)}</td><td>${escape(person.email)}</td><td><span class="badge">${person.role === 'admin' ? 'Administrator' : 'Learner'}</span></td>
       <td><div class="actions"><button class="secondary" data-edit="${person.id}">Edit account</button>
-      <button class="secondary" data-reset-password="${person.id}">Reset password</button></div></td></tr>`));
+      ${browserLocal ? '' : `<button class="secondary" data-reset-password="${person.id}">Reset password</button>`}</div></td></tr>`));
   } else {
     content = table(['Name', 'Required', 'Completed', 'In progress', 'Actions'], state.users.map(person => {
       const entries = state.videos.map(video => record(person.id, video.id));
@@ -290,8 +286,8 @@ function editPerson(person) {
     <label>Full name<input name="name" maxlength="80" value="${escape(person?.name)}" required></label>
     <label>Email<input name="email" type="email" maxlength="160" value="${escape(person?.email)}" required></label>
     <label>Role<select name="role"><option value="learner">Learner</option><option value="admin" ${person?.role === 'admin' ? 'selected' : ''}>Administrator</option></select></label>
-    <label>${person ? 'New password (optional)' : 'Initial password'}<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" ${person ? '' : 'required'}></label>
-    <p class="muted">Use at least 12 characters. Employees can change their password after signing in.</p>`,
+    ${browserLocal ? '' : `<label>${person ? 'New password (optional)' : 'Initial password'}<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" ${person ? '' : 'required'}></label>
+    <p class="muted">Use at least 12 characters. Employees can change their password after signing in.</p>`}`,
     'Save account', async data => {
       await request(person ? `users/${person.id}` : 'users', { method: person ? 'PUT' : 'POST', data });
       if (person?.id === state.active && data.password) clearSession();
@@ -438,9 +434,9 @@ function report(person) {
 }
 function account() {
   open('Your account', `<p class="muted">${escape(user().email)}</p>
-    <div class="actions account-actions"><button class="secondary" id="change-password">Change password</button>
+    <div class="actions account-actions">${browserLocal ? '' : '<button class="secondary" id="change-password">Change password</button>'}
     <button class="secondary" id="sign-out">Sign out</button></div>`);
-  dialogBody.querySelector('#change-password').onclick = () => {
+  dialogBody.querySelector('#change-password')?.addEventListener('click', () => {
     // Replace the account dialog without waiting for its close event.
     form('Change password', `<label>Current password<input name="current" type="password" autocomplete="current-password" maxlength="128" required></label>
       <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
@@ -448,7 +444,7 @@ function account() {
       await request('password', { method: 'PUT', data });
       notify('Password changed.');
     });
-  };
+  });
   dialogBody.querySelector('#sign-out').onclick = async event => {
     const button = event.currentTarget;
     button.disabled = true;
